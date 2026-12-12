@@ -4,10 +4,10 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "poultry-backend/**"
+      - "poultry-backend/src/**"
+      - "poultry-backend/migrations/**"
+      - "poultry-backend/Cargo.toml"
       - ".github/workflows/deploy-backend.yml"
-      - "Cargo.toml"
-      - "Cargo.lock"
   workflow_dispatch:
 
 jobs:

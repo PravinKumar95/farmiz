@@ -4,10 +4,14 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "poultry-app/**"
+      - "poultry-app/src/**"
+      - "poultry-app/assets/**"
+      - "poultry-app/locales/**"
+      - "poultry-app/input.css"
+      - "poultry-app/Cargo.toml"
+      - "poultry-app/Dioxus.toml"
+      - "poultry-app/build.rs"
       - ".github/workflows/deploy.yml"
-      - "Cargo.toml"
-      - "Cargo.lock"
   workflow_dispatch:
 
 permissions:
