@@ -398,12 +398,14 @@ test.describe('Production Log Screen E2E Tests', () => {
 
     // Verify pre-populated values (stored trays and entered stock)
     const traysInput = dialog.locator('div:has(> label:has-text("Total Trays")) > input');
+    const yieldInput = dialog.locator('input[step="0.1"]').nth(1);
     const stockInput = dialog.locator('#prod-stock');
     await expect(traysInput).toHaveValue('50');
     await expect(stockInput).toHaveValue('120');
 
-    // Modify total trays and verify stock does not auto-recalculate
+    // Modify total trays and verify yield accounts for mortality once (55 * 30 / 2000 = 82.5) and stock stays unchanged
     await traysInput.fill('55');
+    await expect(yieldInput).toHaveValue('82.5');
     await expect(stockInput).toHaveValue('120');
 
     // Submit Update

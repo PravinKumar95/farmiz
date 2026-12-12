@@ -15,6 +15,135 @@ use crate::components::sheet::{Sheet, SheetFooter, SheetHeader, SheetTitle};
 use crate::models::DailyProduction;
 use crate::services::*;
 
+/// Returns total eggs for a saved record (`total_trays` includes good + bad).
+fn record_total_eggs(r: &DailyProduction) -> i32 {
+    if r.total_trays > 0.0 {
+        (r.total_trays * 30.0).round() as i32
+    } else {
+        r.egg_count_good
+    }
+}
+
+/// Sorts records chronologically by date, creation timestamp, and ID.
+fn sort_records_chronologically(records: &mut [DailyProduction]) {
+    records.sort_by(|a, b| {
+        a.date
+            .cmp(&b.date)
+            .then_with(|| {
+                a.created_at
+                    .as_deref()
+                    .unwrap_or("")
+                    .cmp(b.created_at.as_deref().unwrap_or(""))
+            })
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+/// Returns true if `r` occurred chronologically before `target_date` / `current_rec`.
+fn is_record_before(
+    r: &DailyProduction,
+    target_date: &str,
+    current_rec: Option<&DailyProduction>,
+) -> bool {
+    if r.date.as_str() < target_date {
+        return true;
+    }
+    if r.date.as_str() > target_date {
+        return false;
+    }
+    match current_rec {
+        Some(cur) if cur.date == target_date => {
+            (r.created_at.as_deref().unwrap_or(""), r.id.as_str())
+                < (cur.created_at.as_deref().unwrap_or(""), cur.id.as_str())
+        }
+        _ => true,
+    }
+}
+
+/// Deduces a batch's initial (pre-mortality) flock size from its earliest saved record.
+fn initial_flock_from_records(records: &[DailyProduction], shed: &str) -> Option<u32> {
+    let mut shed_records: Vec<DailyProduction> = records
+        .iter()
+        .filter(|r| r.shed_name.eq_ignore_ascii_case(shed))
+        .cloned()
+        .collect();
+    sort_records_chronologically(&mut shed_records);
+
+    let first_rec = shed_records.first()?;
+    if first_rec.flock_size > 0 {
+        let starting =
+            (first_rec.flock_size + first_rec.mortality_count + first_rec.cull_count).max(0) as u32;
+        return Some(starting);
+    }
+
+    let total_eggs = record_total_eggs(first_rec) as f64;
+    if first_rec.production_percentage > 0.0 && total_eggs > 0.0 {
+        let post_mort = total_eggs / (first_rec.production_percentage / 100.0);
+        let starting =
+            (post_mort + (first_rec.mortality_count + first_rec.cull_count) as f64).round() as u32;
+        if starting > 0 {
+            return Some(starting);
+        }
+    }
+    None
+}
+
+/// Calculates opening flock on `target_date` by subtracting attrition from prior records only.
+fn opening_flock_for_date(
+    records: &[DailyProduction],
+    initial: u32,
+    shed: &str,
+    target_date: &str,
+    current_edit_id: Option<&str>,
+) -> f64 {
+    let current_rec = current_edit_id.and_then(|cid| records.iter().find(|r| r.id == cid));
+    let past_attrition: f64 = records
+        .iter()
+        .filter(|r| r.shed_name.eq_ignore_ascii_case(shed))
+        .filter(|r| current_edit_id.map_or(true, |cid| r.id != cid))
+        .filter(|r| is_record_before(r, target_date, current_rec))
+        .map(|r| (r.mortality_count + r.cull_count) as f64)
+        .sum();
+    (initial as f64 - past_attrition).max(0.0)
+}
+
+/// Determines whether the form should edit/enter the batch's initial flock size.
+fn is_first_shed_entry(
+    records: &[DailyProduction],
+    stored_initial: Option<u32>,
+    shed: &str,
+    current_edit_id: Option<&str>,
+) -> bool {
+    let mut shed_records: Vec<DailyProduction> = records
+        .iter()
+        .filter(|r| r.shed_name.eq_ignore_ascii_case(shed))
+        .cloned()
+        .collect();
+    sort_records_chronologically(&mut shed_records);
+
+    let has_initial = stored_initial.is_some() || initial_flock_from_records(records, shed).is_some();
+    if shed_records.is_empty() || !has_initial {
+        return true;
+    }
+
+    match current_edit_id {
+        Some(cid) => shed_records.first().map_or(true, |r| r.id == cid),
+        None => false,
+    }
+}
+
+fn active_flock_after_mortality(opening_or_initial: f64, mortality_today: f64) -> f64 {
+    (opening_or_initial - mortality_today).max(0.0)
+}
+
+fn calc_yield_str(eggs: f64, active_birds: f64) -> String {
+    if active_birds > 0.0 && eggs > 0.0 {
+        format!("{:.1}", (eggs / active_birds) * 100.0)
+    } else {
+        "0.0".to_string()
+    }
+}
+
 #[component]
 pub fn Production() -> Element {
     let mut logs = use_daily_production();
@@ -72,15 +201,6 @@ pub fn Production() -> Element {
     let mut is_submitting = use_signal(|| false);
     let mut is_deleting = use_signal(|| false);
 
-    // Helper: Total eggs for a saved record (Total Trays = Good + Bad)
-    let record_total_eggs = |r: &DailyProduction| -> i32 {
-        if r.total_trays > 0.0 {
-            (r.total_trays * 30.0).round() as i32
-        } else {
-            r.egg_count_good
-        }
-    };
-
     // Helper: Lookup initial flock size for a batch from stored config or past records
     let get_initial_flock_for_shed = move |shed: &str| -> Option<u32> {
         let sizes = batch_flock_sizes();
@@ -90,58 +210,21 @@ pub fn Production() -> Element {
             }
         }
         let list = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
-        let mut shed_records: Vec<_> = list.into_iter()
-            .filter(|r| r.shed_name.eq_ignore_ascii_case(shed))
-            .collect();
-        shed_records.sort_by(|a, b| a.date.cmp(&b.date));
-        if let Some(first_rec) = shed_records.first() {
-            if first_rec.flock_size > 0 {
-                let starting = first_rec.flock_size as u32 + (first_rec.mortality_count + first_rec.cull_count) as u32;
-                return Some(starting);
-            }
-            let total_eggs = record_total_eggs(first_rec) as f64;
-            if first_rec.production_percentage > 0.0 && total_eggs > 0.0 {
-                let deduced = (total_eggs / (first_rec.production_percentage / 100.0)).round() as u32;
-                if deduced > 0 {
-                    return Some(deduced);
-                }
-            }
-        }
-        None
+        initial_flock_from_records(&list, shed)
     };
 
-    // Helper: Determine if this is the first entry for this batch
+    // Helper: Determine if this is the first entry for this batch (or editing the earliest one)
     let is_first_entry_for_shed = move |shed: &str, current_id: Option<&str>| -> bool {
         let list = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
-        let other_records_count = list.iter()
-            .filter(|r| r.shed_name.eq_ignore_ascii_case(shed))
-            .filter(|r| {
-                if let Some(cid) = current_id {
-                    r.id != cid
-                } else {
-                    true
-                }
-            })
-            .count();
-        other_records_count == 0 || get_initial_flock_for_shed(shed).is_none()
+        let stored = batch_flock_sizes().get(shed).copied().filter(|&s| s > 0);
+        is_first_shed_entry(&list, stored, shed, current_id)
     };
 
-    // Helper: Calculate opening flock (initial batch size minus past mortality & culls)
-    let get_opening_flock_for_shed = move |shed: &str, current_edit_id: Option<&str>| -> f64 {
-        let initial = get_initial_flock_for_shed(shed).unwrap_or(0) as f64;
+    // Helper: Calculate opening flock on `target_date` (initial batch size minus prior mortality & culls)
+    let get_opening_flock_for_shed = move |shed: &str, target_date: &str, current_edit_id: Option<&str>| -> f64 {
+        let initial = get_initial_flock_for_shed(shed).unwrap_or(0);
         let list = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
-        let past_attrition: f64 = list.iter()
-            .filter(|r| r.shed_name.eq_ignore_ascii_case(shed))
-            .filter(|r| {
-                if let Some(cid) = current_edit_id {
-                    r.id != cid
-                } else {
-                    true
-                }
-            })
-            .map(|r| (r.mortality_count + r.cull_count) as f64)
-            .sum();
-        (initial - past_attrition).max(0.0)
+        opening_flock_for_date(&list, initial, shed, target_date, current_edit_id)
     };
 
     // Helper: Sanitize numeric input by stripping prepended/leading zeros (except for decimals like "0.5")
@@ -174,15 +257,6 @@ pub fn Production() -> Element {
             .unwrap_or_else(|| (trays * 30.0).round())
     };
 
-    // Helper: Compute laying yield % string for an active bird count and egg count
-    let calc_yield_str = |eggs: f64, active_birds: f64| -> String {
-        if active_birds > 0.0 && eggs > 0.0 {
-            format!("{:.1}", (eggs / active_birds) * 100.0)
-        } else {
-            "0.0".to_string()
-        }
-    };
-
     // Helper: Recalculate live flock size and laying yield % from total trays (good + bad) and mortality
     let mut recalc_flock_and_yield = move |trays_val: &str, eggs_val: &str, mort_val: &str| {
         let eggs = resolve_total_eggs(trays_val, eggs_val);
@@ -190,10 +264,10 @@ pub fn Production() -> Element {
 
         if is_first_entry() {
             let initial = form_flock_size().parse::<f64>().unwrap_or(0.0);
-            let active = (initial - mort).max(0.0);
+            let active = active_flock_after_mortality(initial, mort);
             form_yield.set(calc_yield_str(eggs, active));
         } else {
-            let active_flock = (form_opening_flock() - mort).max(0.0);
+            let active_flock = active_flock_after_mortality(form_opening_flock(), mort);
             form_flock_size.set(format!("{:.0}", active_flock));
             form_yield.set(calc_yield_str(eggs, active_flock));
         }
@@ -243,12 +317,7 @@ pub fn Production() -> Element {
         form_flock_size.set(clean.clone());
         let initial = clean.parse::<f64>().unwrap_or(0.0);
         form_opening_flock.set(initial);
-
-        let mort = form_mortality().parse::<f64>().unwrap_or(0.0);
-        let active = (initial - mort).max(0.0);
-
-        let eggs = resolve_total_eggs(&form_trays(), &form_good());
-        form_yield.set(calc_yield_str(eggs, active));
+        recalc_flock_and_yield(&form_trays(), &form_good(), &form_mortality());
     };
 
     // When mortality is updated -> deduct from live flock and recalculate yield
@@ -256,6 +325,19 @@ pub fn Production() -> Element {
         let clean = sanitize_numeric(&val);
         form_mortality.set(clean.clone());
         recalc_flock_and_yield(&form_trays(), &form_good(), &clean);
+    };
+
+    // When date changes -> recalculate opening flock up to that date and yield
+    let mut handle_date_change = move |new_date: String| {
+        form_date.set(new_date.clone());
+        let opening = get_opening_flock_for_shed(&form_shed(), &new_date, form_id().as_deref());
+        form_opening_flock.set(opening);
+        if !is_first_entry() {
+            let mort = form_mortality().parse::<f64>().unwrap_or(0.0);
+            let active = active_flock_after_mortality(opening, mort);
+            form_flock_size.set(format!("{:.0}", active));
+        }
+        recalc_flock_and_yield(&form_trays(), &form_good(), &form_mortality());
     };
 
     // When shed / batch dropdown changes in the form
@@ -270,10 +352,10 @@ pub fn Production() -> Element {
             form_flock_size.set(String::new());
             form_yield.set("0.0".to_string());
         } else {
-            let opening = get_opening_flock_for_shed(&new_shed, form_id().as_deref());
+            let opening = get_opening_flock_for_shed(&new_shed, &form_date(), form_id().as_deref());
             form_opening_flock.set(opening);
             let mort = form_mortality().parse::<f64>().unwrap_or(0.0);
-            let active = (opening - mort).max(0.0);
+            let active = active_flock_after_mortality(opening, mort);
             form_flock_size.set(format!("{:.0}", active));
         }
 
@@ -290,10 +372,20 @@ pub fn Production() -> Element {
         let first_time = is_first_entry_for_shed(&edit_shed, Some(&edit_item.id));
         is_first_entry.set(first_time);
 
-        let opening = get_opening_flock_for_shed(&edit_shed, Some(&edit_item.id));
+        let opening = get_opening_flock_for_shed(&edit_shed, &edit_item.date, Some(&edit_item.id));
         form_opening_flock.set(opening);
-        let active = (opening - edit_item.mortality_count as f64 - edit_item.cull_count as f64).max(0.0);
-        form_flock_size.set(format!("{:.0}", active));
+        if first_time {
+            form_flock_size.set(if opening > 0.0 {
+                format!("{:.0}", opening)
+            } else if edit_item.flock_size > 0 {
+                (edit_item.flock_size + edit_item.mortality_count + edit_item.cull_count).to_string()
+            } else {
+                String::new()
+            });
+        } else {
+            let active = active_flock_after_mortality(opening, edit_item.mortality_count as f64);
+            form_flock_size.set(format!("{:.0}", active));
+        }
 
         let edit_total_eggs = record_total_eggs(&edit_item);
         form_trays.set(if edit_item.total_trays == 0.0 { String::new() } else { edit_item.total_trays.to_string() });
@@ -351,6 +443,11 @@ pub fn Production() -> Element {
         let mortality: i32 = form_mortality().parse().unwrap_or(0);
         let cull: i32 = 0;
         let feed: f64 = 0.0;
+        let saved_flock_size: i32 = if is_first {
+            (initial_flock_to_save as i32 - mortality).max(0)
+        } else {
+            form_flock_size().parse::<i32>().unwrap_or(0)
+        };
 
         let notes_val = if form_notes().trim().is_empty() {
             None
@@ -376,7 +473,7 @@ pub fn Production() -> Element {
             mortality_count: mortality,
             cull_count: cull,
             feed_consumed_kg: feed,
-            flock_size: form_flock_size().parse::<i32>().unwrap_or(0),
+            flock_size: saved_flock_size,
             notes: notes_val,
             user_id: None,
             created_at: None,
@@ -490,7 +587,8 @@ pub fn Production() -> Element {
                             onclick: move |_| {
                                 logs.restart();
                                 form_id.set(None);
-                                form_date.set(Utc::now().format("%Y-%m-%d").to_string());
+                                let new_date = Utc::now().format("%Y-%m-%d").to_string();
+                                form_date.set(new_date.clone());
                                 let first_b = available_batches().first().cloned().unwrap_or_else(|| "Batch A".to_string());
                                 form_shed.set(first_b.clone());
 
@@ -502,7 +600,7 @@ pub fn Production() -> Element {
                                     form_flock_size.set(String::new());
                                     form_yield.set("0.0".to_string());
                                 } else {
-                                    let opening = get_opening_flock_for_shed(&first_b, None);
+                                    let opening = get_opening_flock_for_shed(&first_b, &new_date, None);
                                     form_opening_flock.set(opening);
                                     form_flock_size.set(format!("{:.0}", opening));
                                 }
@@ -778,7 +876,7 @@ pub fn Production() -> Element {
                         div { class: "grid grid-cols-1 sm:grid-cols-3 gap-4",
                             div { class: "flex flex-col gap-2",
                                 Label { html_for: "prod-date", "Date" }
-                                Input { r#type: "date", value: "{form_date}", oninput: move |e: Event<FormData>| form_date.set(e.value()) }
+                                Input { r#type: "date", value: "{form_date}", oninput: move |e: Event<FormData>| handle_date_change(e.value()) }
                             }
                             div { class: "flex flex-col gap-2",
                                 div { class: "flex items-center justify-between",
@@ -818,7 +916,16 @@ pub fn Production() -> Element {
                                 }
                                 span { class: "text-[11px] text-stone-500 dark:text-stone-400",
                                     if is_first_entry() {
-                                        "First log for {form_shed}: set starting flock count"
+                                        {
+                                            let init_val = form_flock_size().parse::<f64>().unwrap_or(0.0);
+                                            let mort_val = form_mortality().parse::<f64>().unwrap_or(0.0);
+                                            let live_val = active_flock_after_mortality(init_val, mort_val);
+                                            if init_val > 0.0 && mort_val > 0.0 {
+                                                format!("First log for {}: {:.0} initial - {:.0} mortality = {:.0} live", form_shed(), init_val, mort_val, live_val)
+                                            } else {
+                                                format!("First log for {}: set starting flock count", form_shed())
+                                            }
+                                        }
                                     } else {
                                         "Opening ({form_opening_flock:.0}) - Mortality today ({form_mortality})"
                                     }
@@ -938,8 +1045,18 @@ pub fn Production() -> Element {
                                     value: "{form_yield}",
                                     oninput: move |e: Event<FormData>| form_yield.set(sanitize_numeric(&e.value()))
                                 }
-                                span { class: "text-[11px] text-stone-500 dark:text-stone-400",
-                                    "Total Eggs (Good + Bad) ÷ {form_flock_size} birds in {form_shed}"
+                                {
+                                    let mort_val = form_mortality().parse::<f64>().unwrap_or(0.0);
+                                    let live_birds_for_yield = if is_first_entry() {
+                                        active_flock_after_mortality(form_flock_size().parse::<f64>().unwrap_or(0.0), mort_val)
+                                    } else {
+                                        form_flock_size().parse::<f64>().unwrap_or(0.0)
+                                    };
+                                    rsx! {
+                                        span { class: "text-[11px] text-stone-500 dark:text-stone-400",
+                                            "Total Eggs (Good + Bad) ÷ {live_birds_for_yield:.0} live birds in {form_shed}"
+                                        }
+                                    }
                                 }
                             }
                             div { class: "flex flex-col gap-1.5",
@@ -1070,5 +1187,90 @@ pub fn Production() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_record(
+        id: &str,
+        date: &str,
+        shed: &str,
+        flock_size: i32,
+        mortality: i32,
+        total_trays: f64,
+        yield_pct: f64,
+    ) -> DailyProduction {
+        DailyProduction {
+            id: id.to_string(),
+            date: date.to_string(),
+            shed_name: shed.to_string(),
+            total_trays,
+            egg_count_good: (total_trays * 30.0).round() as i32,
+            egg_count_damaged: 0.0,
+            dirty_cat1: 0.0,
+            dirty_cat2: 0.0,
+            production_percentage: yield_pct,
+            stock_in_trays: 0.0,
+            mortality_count: mortality,
+            cull_count: 0,
+            feed_consumed_kg: 0.0,
+            flock_size,
+            notes: None,
+            user_id: None,
+            created_at: None,
+        }
+    }
+
+    #[test]
+    fn test_initial_flock_recovery_from_post_mortality_first_record() {
+        // First log: 2000 starting birds, 10 mortality -> saves flock_size = 1990 (post-mortality)
+        let records = vec![make_record("r1", "2026-12-10", "Batch A", 1990, 10, 50.0, 75.4)];
+        assert_eq!(initial_flock_from_records(&records, "Batch A"), Some(2000));
+    }
+
+    #[test]
+    fn test_opening_flock_ignores_future_mortality_when_editing_or_backdating() {
+        let records = vec![
+            make_record("r1", "2026-12-10", "Batch A", 1995, 5, 50.0, 75.2),
+            make_record("r2", "2026-12-11", "Batch A", 1985, 10, 50.0, 75.6),
+        ];
+
+        // Editing Day 1 (Dec 10) must NOT subtract Day 2's mortality
+        let day1_opening = opening_flock_for_date(&records, 2000, "Batch A", "2026-12-10", Some("r1"));
+        assert_eq!(day1_opening, 2000.0);
+        let day1_active = active_flock_after_mortality(day1_opening, 5.0);
+        assert_eq!(day1_active, 1995.0);
+        assert_eq!(calc_yield_str(1500.0, day1_active), "75.2");
+
+        // Editing Day 2 (Dec 11) subtracts only Day 1's mortality
+        let day2_opening = opening_flock_for_date(&records, 2000, "Batch A", "2026-12-11", Some("r2"));
+        assert_eq!(day2_opening, 1995.0);
+        let day2_active = active_flock_after_mortality(day2_opening, 10.0);
+        assert_eq!(day2_active, 1985.0);
+        assert_eq!(calc_yield_str(1500.0, day2_active), "75.6");
+
+        // Backdated entry on Dec 09 has 0 prior mortality
+        let backdated_opening = opening_flock_for_date(&records, 2000, "Batch A", "2026-12-09", None);
+        assert_eq!(backdated_opening, 2000.0);
+
+        // New entry on Dec 12 subtracts both Day 1 and Day 2 mortality
+        let dec12_opening = opening_flock_for_date(&records, 2000, "Batch A", "2026-12-12", None);
+        assert_eq!(dec12_opening, 1985.0);
+    }
+
+    #[test]
+    fn test_is_first_shed_entry_for_edit_vs_new() {
+        let records = vec![
+            make_record("r1", "2026-12-10", "Batch A", 1995, 5, 50.0, 75.2),
+            make_record("r2", "2026-12-11", "Batch A", 1985, 10, 50.0, 75.6),
+        ];
+
+        assert!(is_first_shed_entry(&records, Some(2000), "Batch A", Some("r1")));
+        assert!(!is_first_shed_entry(&records, Some(2000), "Batch A", Some("r2")));
+        assert!(!is_first_shed_entry(&records, Some(2000), "Batch A", None));
+        assert!(is_first_shed_entry(&records, None, "Batch C", None));
     }
 }
