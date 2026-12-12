@@ -312,12 +312,12 @@ pub fn Sales() -> Element {
     let all_prod_records = prod_logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
 
     // ── LIVE PRODUCTION LOG INVENTORY SYNCHRONIZATION ──
-    // 1. Total good egg trays produced across all batches
+    // 1. Total good egg trays produced across all batches (Total Trays includes good + bad)
     let total_produced_good_trays: f64 = all_prod_records.iter().map(|p| {
-        if p.total_trays > 0.0 {
-            p.total_trays
-        } else {
+        if p.egg_count_good > 0 {
             (p.egg_count_good as f64) / 30.0
+        } else {
+            (p.total_trays - p.egg_count_damaged - p.dirty_cat1 - p.dirty_cat2).max(0.0)
         }
     }).sum();
     // 2. Total standard eggs sold in trays

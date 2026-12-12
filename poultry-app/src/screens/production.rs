@@ -18,7 +18,6 @@ use crate::services::*;
 #[component]
 pub fn Production() -> Element {
     let mut logs = use_daily_production();
-    let mut egg_sales = use_egg_sales();
     let api = use_auth();
     let toast_api = use_toast();
 
@@ -59,7 +58,6 @@ pub fn Production() -> Element {
     let mut is_first_entry = use_signal(|| false);
     let mut form_opening_flock = use_signal(|| 0.0f64);
     let mut form_flock_size = use_signal(String::new);
-    let mut form_prev_stock = use_signal(|| 0.0f64);
     let mut form_trays = use_signal(String::new);
     let mut form_good = use_signal(String::new);
     let mut form_damaged = use_signal(String::new);
@@ -74,21 +72,13 @@ pub fn Production() -> Element {
     let mut is_submitting = use_signal(|| false);
     let mut is_deleting = use_signal(|| false);
 
-    // Helper: Find live net stock of good eggs available on the farm (Produced - Sold)
-    let get_live_opening_stock = move |exclude_id: Option<&str>| -> f64 {
-        let prod_list = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
-        let sales_list = egg_sales.cloned().and_then(|r| r.ok()).unwrap_or_default();
-
-        let total_produced: f64 = prod_list.iter()
-            .filter(|p| exclude_id.map_or(true, |id| p.id != id))
-            .map(|p| if p.total_trays > 0.0 { p.total_trays } else { (p.egg_count_good as f64) / 30.0 })
-            .sum();
-
-        let total_sold: f64 = sales_list.iter()
-            .map(|s| (s.total_eggs as f64) / 30.0)
-            .sum();
-
-        (total_produced - total_sold).max(0.0)
+    // Helper: Total eggs for a saved record (Total Trays = Good + Bad)
+    let record_total_eggs = |r: &DailyProduction| -> i32 {
+        if r.total_trays > 0.0 {
+            (r.total_trays * 30.0).round() as i32
+        } else {
+            r.egg_count_good
+        }
     };
 
     // Helper: Lookup initial flock size for a batch from stored config or past records
@@ -109,8 +99,9 @@ pub fn Production() -> Element {
                 let starting = first_rec.flock_size as u32 + (first_rec.mortality_count + first_rec.cull_count) as u32;
                 return Some(starting);
             }
-            if first_rec.production_percentage > 0.0 && first_rec.egg_count_good > 0 {
-                let deduced = ((first_rec.egg_count_good as f64) / (first_rec.production_percentage / 100.0)).round() as u32;
+            let total_eggs = record_total_eggs(first_rec) as f64;
+            if first_rec.production_percentage > 0.0 && total_eggs > 0.0 {
+                let deduced = (total_eggs / (first_rec.production_percentage / 100.0)).round() as u32;
                 if deduced > 0 {
                     return Some(deduced);
                 }
@@ -173,75 +164,65 @@ pub fn Production() -> Element {
         }
     };
 
-    // Helper: Recalculate live flock size and laying yield % from trays and mortality
-    let mut recalc_flock_and_yield = move |trays_val: &str, mort_val: &str| {
+    // Helper: Resolve total eggs from inputs (preferring explicit Total Eggs input if > 0)
+    let resolve_total_eggs = |trays_val: &str, eggs_val: &str| -> f64 {
         let trays = trays_val.parse::<f64>().unwrap_or(0.0);
-        let eggs = (trays * 30.0).round();
+        eggs_val
+            .parse::<f64>()
+            .ok()
+            .filter(|&e| e > 0.0)
+            .unwrap_or_else(|| (trays * 30.0).round())
+    };
+
+    // Helper: Compute laying yield % string for an active bird count and egg count
+    let calc_yield_str = |eggs: f64, active_birds: f64| -> String {
+        if active_birds > 0.0 && eggs > 0.0 {
+            format!("{:.1}", (eggs / active_birds) * 100.0)
+        } else {
+            "0.0".to_string()
+        }
+    };
+
+    // Helper: Recalculate live flock size and laying yield % from total trays (good + bad) and mortality
+    let mut recalc_flock_and_yield = move |trays_val: &str, eggs_val: &str, mort_val: &str| {
+        let eggs = resolve_total_eggs(trays_val, eggs_val);
         let mort = mort_val.parse::<f64>().unwrap_or(0.0);
 
         if is_first_entry() {
             let initial = form_flock_size().parse::<f64>().unwrap_or(0.0);
             let active = (initial - mort).max(0.0);
-            if active > 0.0 && eggs > 0.0 {
-                let y = (eggs / active) * 100.0;
-                form_yield.set(format!("{:.1}", y));
-            } else {
-                form_yield.set("0.0".to_string());
-            }
+            form_yield.set(calc_yield_str(eggs, active));
         } else {
             let active_flock = (form_opening_flock() - mort).max(0.0);
             form_flock_size.set(format!("{:.0}", active_flock));
-            if active_flock > 0.0 && eggs > 0.0 {
-                let y = (eggs / active_flock) * 100.0;
-                form_yield.set(format!("{:.1}", y));
-            } else {
-                form_yield.set("0.0".to_string());
-            }
+            form_yield.set(calc_yield_str(eggs, active_flock));
         }
     };
 
-    // Auto-sync Total Trays -> Total Eggs + Auto-calc Yield + Auto-suggest Stock
+    // Auto-sync Total Trays -> Total Eggs + Auto-calc Yield (Total = Good + Bad)
     let mut handle_trays_change = move |val: String| {
         let clean = sanitize_numeric(&val);
         form_trays.set(clean.clone());
         if clean.is_empty() {
             form_good.set(String::new());
-            recalc_flock_and_yield("", &form_mortality());
-            let prev = form_prev_stock();
-            if (prev.fract()).abs() < 0.001 {
-                form_stock.set(format!("{:.0}", prev));
-            } else {
-                form_stock.set(format!("{:.1}", prev));
-            }
+            recalc_flock_and_yield("", "", &form_mortality());
             return;
         }
         let trays = clean.parse::<f64>().unwrap_or(0.0);
         let eggs = (trays * 30.0).round() as i32;
-        form_good.set(eggs.to_string());
+        let eggs_str = eggs.to_string();
+        form_good.set(eggs_str.clone());
 
-        recalc_flock_and_yield(&clean, &form_mortality());
-
-        let new_stock = form_prev_stock() + trays;
-        if (new_stock.fract()).abs() < 0.001 {
-            form_stock.set(format!("{:.0}", new_stock));
-        } else {
-            form_stock.set(format!("{:.1}", new_stock));
-        }
+        recalc_flock_and_yield(&clean, &eggs_str, &form_mortality());
     };
 
-    // Auto-sync Total Eggs -> Total Trays + Auto-calc Yield + Auto-suggest Stock
+    // Auto-sync Total Eggs -> Total Trays + Auto-calc Yield (Total = Good + Bad)
     let mut handle_eggs_change = move |val: String| {
         let clean = sanitize_numeric(&val);
         form_good.set(clean.clone());
         if clean.is_empty() {
             form_trays.set(String::new());
-            recalc_flock_and_yield("", &form_mortality());
-            let prev = form_prev_stock();
-            if (prev.fract()).abs() < 0.001 {
-                form_stock.set(format!("{:.0}", prev));
-            } else {
-                form_stock.set(format!("{:.1}", prev));
-            }
+            recalc_flock_and_yield("", "", &form_mortality());
             return;
         }
         let eggs = clean.parse::<i32>().unwrap_or(0);
@@ -253,14 +234,7 @@ pub fn Production() -> Element {
         };
         form_trays.set(trays_str.clone());
 
-        recalc_flock_and_yield(&trays_str, &form_mortality());
-
-        let new_stock = form_prev_stock() + trays;
-        if (new_stock.fract()).abs() < 0.001 {
-            form_stock.set(format!("{:.0}", new_stock));
-        } else {
-            form_stock.set(format!("{:.1}", new_stock));
-        }
+        recalc_flock_and_yield(&trays_str, &clean, &form_mortality());
     };
 
     // When user types the starting flock size for a new batch
@@ -273,21 +247,15 @@ pub fn Production() -> Element {
         let mort = form_mortality().parse::<f64>().unwrap_or(0.0);
         let active = (initial - mort).max(0.0);
 
-        let trays = form_trays().parse::<f64>().unwrap_or(0.0);
-        let eggs = (trays * 30.0).round();
-        if active > 0.0 && eggs > 0.0 {
-            let y = (eggs / active) * 100.0;
-            form_yield.set(format!("{:.1}", y));
-        } else {
-            form_yield.set("0.0".to_string());
-        }
+        let eggs = resolve_total_eggs(&form_trays(), &form_good());
+        form_yield.set(calc_yield_str(eggs, active));
     };
 
     // When mortality is updated -> deduct from live flock and recalculate yield
     let mut handle_mortality_change = move |val: String| {
         let clean = sanitize_numeric(&val);
         form_mortality.set(clean.clone());
-        recalc_flock_and_yield(&form_trays(), &clean);
+        recalc_flock_and_yield(&form_trays(), &form_good(), &clean);
     };
 
     // When shed / batch dropdown changes in the form
@@ -309,18 +277,35 @@ pub fn Production() -> Element {
             form_flock_size.set(format!("{:.0}", active));
         }
 
-        let prev = get_live_opening_stock(form_id().as_deref());
-        form_prev_stock.set(prev);
+        recalc_flock_and_yield(&form_trays(), &form_good(), &form_mortality());
+    };
 
-        recalc_flock_and_yield(&form_trays(), &form_mortality());
+    // Helper: Populate form fields and open sheet when editing a production record
+    let mut open_edit_sheet = move |edit_item: DailyProduction| {
+        form_id.set(Some(edit_item.id.clone()));
+        form_date.set(edit_item.date.clone());
+        form_shed.set(edit_item.shed_name.clone());
 
-        let trays = form_trays().parse::<f64>().unwrap_or(0.0);
-        let new_stock = prev + trays;
-        if (new_stock.fract()).abs() < 0.001 {
-            form_stock.set(format!("{:.0}", new_stock));
-        } else {
-            form_stock.set(format!("{:.1}", new_stock));
-        }
+        let edit_shed = edit_item.shed_name.clone();
+        let first_time = is_first_entry_for_shed(&edit_shed, Some(&edit_item.id));
+        is_first_entry.set(first_time);
+
+        let opening = get_opening_flock_for_shed(&edit_shed, Some(&edit_item.id));
+        form_opening_flock.set(opening);
+        let active = (opening - edit_item.mortality_count as f64 - edit_item.cull_count as f64).max(0.0);
+        form_flock_size.set(format!("{:.0}", active));
+
+        let edit_total_eggs = record_total_eggs(&edit_item);
+        form_trays.set(if edit_item.total_trays == 0.0 { String::new() } else { edit_item.total_trays.to_string() });
+        form_good.set(if edit_total_eggs == 0 { String::new() } else { edit_total_eggs.to_string() });
+        form_damaged.set(if edit_item.egg_count_damaged == 0.0 { String::new() } else { edit_item.egg_count_damaged.to_string() });
+        form_dirty1.set(if edit_item.dirty_cat1 == 0.0 { String::new() } else { edit_item.dirty_cat1.to_string() });
+        form_dirty2.set(if edit_item.dirty_cat2 == 0.0 { String::new() } else { edit_item.dirty_cat2.to_string() });
+        form_yield.set(edit_item.production_percentage.to_string());
+        form_stock.set(if edit_item.stock_in_trays == 0.0 { String::new() } else { edit_item.stock_in_trays.to_string() });
+        form_mortality.set(if edit_item.mortality_count == 0 { String::new() } else { edit_item.mortality_count.to_string() });
+        form_notes.set(edit_item.notes.clone().unwrap_or_default());
+        is_sheet_open.set(true);
     };
 
     let submit_handler = move |_| {
@@ -353,10 +338,14 @@ pub fn Production() -> Element {
         let shed_for_save = shed_name.clone();
 
         let total_trays: f64 = form_trays().parse().unwrap_or(0.0);
-        let good: i32 = form_good().parse().unwrap_or(0);
+        let total_eggs: i32 = form_good()
+            .parse()
+            .unwrap_or_else(|_| (total_trays * 30.0).round() as i32);
         let damaged: f64 = form_damaged().parse().unwrap_or(0.0);
         let dirty1: f64 = form_dirty1().parse().unwrap_or(0.0);
         let dirty2: f64 = form_dirty2().parse().unwrap_or(0.0);
+        let bad_eggs = ((damaged + dirty1 + dirty2) * 30.0).round() as i32;
+        let good: i32 = (total_eggs - bad_eggs).max(0);
         let yield_pct: f64 = form_yield().parse().unwrap_or(0.0);
         let stock_trays: f64 = form_stock().parse().unwrap_or(0.0);
         let mortality: i32 = form_mortality().parse().unwrap_or(0);
@@ -412,7 +401,6 @@ pub fn Production() -> Element {
                     is_sheet_open.set(false);
                     form_error.set(String::new());
                     logs.restart();
-                    egg_sales.restart();
                     let desc = if is_edit { "Production record updated successfully." } else { "Production record logged successfully." };
                     toast_api.success(tr("success"), ToastOptions::new().description(desc));
                 }
@@ -435,7 +423,6 @@ pub fn Production() -> Element {
                 if let Ok(_) = res {
                     delete_id.set(None);
                     logs.restart();
-                    egg_sales.restart();
                     toast_api.success(tr("success"), ToastOptions::new().description("Production record deleted successfully."));
                 } else if let Err(e) = res {
                     toast_api.error(tr("error"), ToastOptions::new().description(e));
@@ -476,39 +463,6 @@ pub fn Production() -> Element {
         matches_date && matches_batch && matches_search
     }).collect();
 
-    // Aggregate summary metrics for filtered records
-    let total_trays_sum: f64 = filtered_records.iter().map(|r| if r.total_trays > 0.0 { r.total_trays } else { (r.egg_count_good as f64) / 30.0 }).sum();
-    let total_eggs_sum: i32 = filtered_records.iter().map(|r| r.egg_count_good).sum();
-    let total_broken_sum: f64 = filtered_records.iter().map(|r| r.egg_count_damaged).sum();
-    let total_dirty1_sum: f64 = filtered_records.iter().map(|r| r.dirty_cat1).sum();
-    let total_dirty2_sum: f64 = filtered_records.iter().map(|r| r.dirty_cat2).sum();
-    
-    let all_prod_records = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
-    let all_sales_records = egg_sales.cloned().and_then(|r| r.ok()).unwrap_or_default();
-
-    let total_all_good_produced: f64 = all_prod_records.iter().map(|p| if p.total_trays > 0.0 { p.total_trays } else { (p.egg_count_good as f64) / 30.0 }).sum();
-    let total_all_std_sold: f64 = all_sales_records.iter().map(|s| (s.total_eggs as f64) / 30.0).sum();
-    let total_stock_sum: f64 = (total_all_good_produced - total_all_std_sold).max(0.0);
-
-    let get_stock_for_record = |item: &DailyProduction| -> (f64, f64) {
-        let prod_to_date: f64 = all_prod_records.iter()
-            .filter(|p| p.date < item.date || (p.date == item.date && p.id <= item.id))
-            .map(|p| if p.total_trays > 0.0 { p.total_trays } else { (p.egg_count_good as f64) / 30.0 })
-            .sum();
-        let sold_to_date: f64 = all_sales_records.iter()
-            .filter(|s| s.date <= item.date)
-            .map(|s| (s.total_eggs as f64) / 30.0)
-            .sum();
-        let net = (prod_to_date - sold_to_date).max(0.0);
-        (net, sold_to_date)
-    };
-
-    let avg_yield: f64 = if !filtered_records.is_empty() {
-        filtered_records.iter().map(|r| r.production_percentage).sum::<f64>() / (filtered_records.len() as f64)
-    } else {
-        0.0
-    };
-
     let title_str = tr("production");
     let log_btn_str = tr("log-production");
     let search_ph = tr("search-placeholder");
@@ -535,7 +489,6 @@ pub fn Production() -> Element {
                         Button {
                             onclick: move |_| {
                                 logs.restart();
-                                egg_sales.restart();
                                 form_id.set(None);
                                 form_date.set(Utc::now().format("%Y-%m-%d").to_string());
                                 let first_b = available_batches().first().cloned().unwrap_or_else(|| "Batch A".to_string());
@@ -554,14 +507,7 @@ pub fn Production() -> Element {
                                     form_flock_size.set(format!("{:.0}", opening));
                                 }
 
-                                let prev = get_live_opening_stock(None);
-                                form_prev_stock.set(prev);
-                                if (prev.fract()).abs() < 0.001 {
-                                    form_stock.set(format!("{:.0}", prev));
-                                } else {
-                                    form_stock.set(format!("{:.1}", prev));
-                                }
-
+                                form_stock.set(String::new());
                                 form_trays.set(String::new());
                                 form_good.set(String::new());
                                 form_damaged.set(String::new());
@@ -644,9 +590,9 @@ pub fn Production() -> Element {
                                         tbody { class: "divide-y divide-stone-200 dark:divide-stone-800",
                                             for item in filtered_records.iter() {
                                                 {
-                                                    let (rec_stock, rec_sold) = get_stock_for_record(item);
                                                     let edit_item = item.clone();
                                                     let del_id = item.id.clone();
+                                                    let item_total_eggs = record_total_eggs(item);
                                                     rsx! {
                                                         tr {
                                                             key: "{item.id}",
@@ -656,51 +602,25 @@ pub fn Production() -> Element {
                                                             td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300",
                                                                 if item.total_trays > 0.0 { "{item.total_trays:.1}" } else { "{(item.egg_count_good as f64 / 30.0):.1}" }
                                                             }
-                                                            td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400", "{item.egg_count_good}" }
+                                                            td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap",
+                                                                div { "{item_total_eggs}" }
+                                                                if item.egg_count_good < item_total_eggs {
+                                                                    span { class: "text-[10px] text-stone-400 font-normal block", "Good: {item.egg_count_good}" }
+                                                                }
+                                                            }
                                                             td { class: "px-4 py-3 text-right font-medium text-red-600 dark:text-red-400", "{item.egg_count_damaged:.1}" }
                                                             td { class: "px-4 py-3 text-center font-medium text-amber-600 dark:text-amber-300", "{item.dirty_cat1:.1} | {item.dirty_cat2:.1}" }
                                                             td { class: "px-4 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400",
                                                                 if item.production_percentage > 0.0 { "{item.production_percentage:.1}%" } else { "-" }
                                                             }
                                                             td { class: "px-4 py-3 text-right font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap",
-                                                                div { class: "font-semibold", "{rec_stock:.1}" }
-                                                                if rec_sold > 0.0 {
-                                                                    span { class: "text-[10px] text-stone-400 font-normal block", "(-{rec_sold:.0} sold)" }
-                                                                }
+                                                                "{item.stock_in_trays:.1}"
                                                             }
                                                             td { class: "px-4 py-3 text-right whitespace-nowrap",
                                                                 div { class: "flex items-center justify-end gap-2",
                                                                     Button {
                                                                         variant: ButtonVariant::Outline,
-                                                                        onclick: move |_| {
-                                                                            egg_sales.restart();
-                                                                            form_id.set(Some(edit_item.id.clone()));
-                                                                            form_date.set(edit_item.date.clone());
-                                                                            form_shed.set(edit_item.shed_name.clone());
-
-                                                                            let edit_shed = edit_item.shed_name.clone();
-                                                                            let first_time = is_first_entry_for_shed(&edit_shed, Some(&edit_item.id));
-                                                                            is_first_entry.set(first_time);
-
-                                                                            let opening = get_opening_flock_for_shed(&edit_shed, Some(&edit_item.id));
-                                                                            form_opening_flock.set(opening);
-                                                                            let active = (opening - edit_item.mortality_count as f64 - edit_item.cull_count as f64).max(0.0);
-                                                                            form_flock_size.set(format!("{:.0}", active));
-
-                                                                            let prev = get_live_opening_stock(Some(&edit_item.id));
-                                                                            form_prev_stock.set(prev);
-                                                                            form_trays.set(if edit_item.total_trays == 0.0 { String::new() } else { edit_item.total_trays.to_string() });
-                                                                            form_good.set(if edit_item.egg_count_good == 0 { String::new() } else { edit_item.egg_count_good.to_string() });
-                                                                            form_damaged.set(if edit_item.egg_count_damaged == 0.0 { String::new() } else { edit_item.egg_count_damaged.to_string() });
-                                                                            form_dirty1.set(if edit_item.dirty_cat1 == 0.0 { String::new() } else { edit_item.dirty_cat1.to_string() });
-                                                                            form_dirty2.set(if edit_item.dirty_cat2 == 0.0 { String::new() } else { edit_item.dirty_cat2.to_string() });
-                                                                            form_yield.set(edit_item.production_percentage.to_string());
-                                                                            let cur_stock = prev + edit_item.total_trays;
-                                                                            form_stock.set(format!("{:.1}", cur_stock));
-                                                                            form_mortality.set(if edit_item.mortality_count == 0 { String::new() } else { edit_item.mortality_count.to_string() });
-                                                                            form_notes.set(edit_item.notes.clone().unwrap_or_default());
-                                                                            is_sheet_open.set(true);
-                                                                        },
+                                                                        onclick: move |_| open_edit_sheet(edit_item.clone()),
                                                                         "{edit_str}"
                                                                     }
                                                                     Button {
@@ -717,20 +637,6 @@ pub fn Production() -> Element {
                                                 }
                                             }
                                         }
-                                        // Daily Register Total Aggregated Summary Row
-                                        tfoot { class: "bg-amber-50/70 dark:bg-stone-800/90 font-bold border-t border-amber-200 dark:border-stone-700 text-stone-900 dark:text-stone-100",
-                                            tr {
-                                                td { class: "px-4 py-3", "TOTAL" }
-                                                td { class: "px-4 py-3 text-stone-500 dark:text-stone-400 font-normal", "{filtered_records.len()} records" }
-                                                td { class: "px-4 py-3 text-right text-amber-700 dark:text-amber-300", "{total_trays_sum:.1}" }
-                                                td { class: "px-4 py-3 text-right text-emerald-700 dark:text-emerald-300", "{total_eggs_sum}" }
-                                                td { class: "px-4 py-3 text-right text-red-700 dark:text-red-300", "{total_broken_sum:.1}" }
-                                                td { class: "px-4 py-3 text-center text-amber-700 dark:text-amber-300", "{total_dirty1_sum:.1} | {total_dirty2_sum:.1}" }
-                                                td { class: "px-4 py-3 text-right text-emerald-700 dark:text-emerald-300", "{avg_yield:.1}%" }
-                                                td { class: "px-4 py-3 text-right text-blue-700 dark:text-blue-300", "{total_stock_sum:.1}" }
-                                                td { class: "px-4 py-3", "" }
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -739,9 +645,9 @@ pub fn Production() -> Element {
                             div { class: "flex flex-col gap-4",
                                 for item in filtered_records.iter() {
                                     {
-                                        let (c_stock, c_sold) = get_stock_for_record(item);
                                         let edit_item = item.clone();
                                         let del_id = item.id.clone();
+                                        let card_total_eggs = record_total_eggs(item);
                                         rsx! {
                                             Card { key: "{item.id}", class: "border-l-4 border-l-amber-500 dark:border-l-amber-400",
                                                 div { class: "p-4 sm:p-5 flex flex-col gap-3",
@@ -768,6 +674,9 @@ pub fn Production() -> Element {
                                                         div {
                                                             p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Eggs" }
                                                             p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{item.egg_count_good}" }
+                                                            if item.egg_count_good < card_total_eggs {
+                                                                p { class: "text-[10px] text-stone-400 font-normal", "of {card_total_eggs} total" }
+                                                            }
                                                         }
                                                         div {
                                                             p { class: "text-stone-500 dark:text-stone-400 font-medium", "Broken Egg Trays" }
@@ -775,10 +684,7 @@ pub fn Production() -> Element {
                                                         }
                                                         div {
                                                             p { class: "text-stone-500 dark:text-stone-400 font-medium", "Stock in Trays" }
-                                                            p { class: "text-base font-bold text-blue-600 dark:text-blue-400 mt-0.5", "{c_stock:.1}" }
-                                                            if c_sold > 0.0 {
-                                                                p { class: "text-[10px] text-stone-400 font-normal", "(-{c_sold:.0} sold)" }
-                                                            }
+                                                            p { class: "text-base font-bold text-blue-600 dark:text-blue-400 mt-0.5", "{item.stock_in_trays:.1}" }
                                                         }
                                                         div {
                                                             p { class: "text-stone-500 dark:text-stone-400 font-medium", "Dirty (Regular | Large)" }
@@ -807,35 +713,7 @@ pub fn Production() -> Element {
                                                     div { class: "flex justify-end gap-2 pt-1 border-t border-stone-100 dark:border-stone-800",
                                                         Button {
                                                             variant: ButtonVariant::Outline,
-                                                            onclick: move |_| {
-                                                                egg_sales.restart();
-                                                                form_id.set(Some(edit_item.id.clone()));
-                                                                form_date.set(edit_item.date.clone());
-                                                                form_shed.set(edit_item.shed_name.clone());
-
-                                                                let edit_shed = edit_item.shed_name.clone();
-                                                                let first_time = is_first_entry_for_shed(&edit_shed, Some(&edit_item.id));
-                                                                is_first_entry.set(first_time);
-
-                                                                let opening = get_opening_flock_for_shed(&edit_shed, Some(&edit_item.id));
-                                                                form_opening_flock.set(opening);
-                                                                let active = (opening - edit_item.mortality_count as f64 - edit_item.cull_count as f64).max(0.0);
-                                                                form_flock_size.set(format!("{:.0}", active));
-
-                                                                let prev = get_live_opening_stock(Some(&edit_item.id));
-                                                                form_prev_stock.set(prev);
-                                                                form_trays.set(if edit_item.total_trays == 0.0 { String::new() } else { edit_item.total_trays.to_string() });
-                                                                form_good.set(if edit_item.egg_count_good == 0 { String::new() } else { edit_item.egg_count_good.to_string() });
-                                                                form_damaged.set(if edit_item.egg_count_damaged == 0.0 { String::new() } else { edit_item.egg_count_damaged.to_string() });
-                                                                form_dirty1.set(if edit_item.dirty_cat1 == 0.0 { String::new() } else { edit_item.dirty_cat1.to_string() });
-                                                                form_dirty2.set(if edit_item.dirty_cat2 == 0.0 { String::new() } else { edit_item.dirty_cat2.to_string() });
-                                                                form_yield.set(edit_item.production_percentage.to_string());
-                                                                let cur_stock = prev + edit_item.total_trays;
-                                                                form_stock.set(format!("{:.1}", cur_stock));
-                                                                form_mortality.set(if edit_item.mortality_count == 0 { String::new() } else { edit_item.mortality_count.to_string() });
-                                                                form_notes.set(edit_item.notes.clone().unwrap_or_default());
-                                                                is_sheet_open.set(true);
-                                                            },
+                                                            onclick: move |_| open_edit_sheet(edit_item.clone()),
                                                             "{edit_str}"
                                                         }
                                                         Button {
@@ -948,9 +826,9 @@ pub fn Production() -> Element {
                             }
                         }
 
-                        // Collection: Total Trays & Total Eggs (Dual 2-Way Converter)
+                        // Collection: Total Trays & Total Eggs (Good + Bad, Dual 2-Way Converter)
                         div { class: "p-3 rounded-lg border border-amber-200/80 dark:border-amber-950/60 bg-amber-50/40 dark:bg-amber-950/20 flex flex-col gap-3",
-                            span { class: "text-xs font-semibold uppercase text-amber-800 dark:text-amber-300 tracking-wider", "Egg Collection (1 Tray = 30 Eggs)" }
+                            span { class: "text-xs font-semibold uppercase text-amber-800 dark:text-amber-300 tracking-wider", "Egg Collection — Good + Bad (1 Tray = 30 Eggs)" }
                             div { class: "grid grid-cols-2 gap-4",
                                 div { class: "flex flex-col gap-1.5",
                                     Label { html_for: "prod-trays", "Total Trays" }
@@ -969,6 +847,35 @@ pub fn Production() -> Element {
                                         placeholder: "0",
                                         value: "{form_good}",
                                         oninput: move |e: Event<FormData>| handle_eggs_change(e.value())
+                                    }
+                                }
+                            }
+                            {
+                                let total_trays_val = form_trays().parse::<f64>().unwrap_or(0.0);
+                                let total_eggs_val = form_good()
+                                    .parse::<i32>()
+                                    .unwrap_or_else(|_| (total_trays_val * 30.0).round() as i32);
+                                let bad_trays_val = form_damaged().parse::<f64>().unwrap_or(0.0)
+                                    + form_dirty1().parse::<f64>().unwrap_or(0.0)
+                                    + form_dirty2().parse::<f64>().unwrap_or(0.0);
+                                let bad_eggs_val = (bad_trays_val * 30.0).round() as i32;
+                                let good_trays_val = (total_trays_val - bad_trays_val).max(0.0);
+                                let good_eggs_val = (total_eggs_val - bad_eggs_val).max(0);
+                                rsx! {
+                                    if total_trays_val > 0.0 || bad_trays_val > 0.0 {
+                                        div { class: "text-[11px] flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/60 dark:border-amber-900/40",
+                                            span { class: "text-emerald-700 dark:text-emerald-400 font-medium",
+                                                "Good: {good_trays_val:.1} Trays ({good_eggs_val} Eggs)"
+                                            }
+                                            span {
+                                                class: if bad_trays_val > total_trays_val { "text-rose-600 dark:text-rose-400 font-semibold" } else { "text-stone-600 dark:text-stone-400" },
+                                                if bad_trays_val > total_trays_val {
+                                                    "Bad (Broken + Dirty): {bad_trays_val:.1} Trays (exceeds Total)"
+                                                } else {
+                                                    "Bad (Broken + Dirty): {bad_trays_val:.1} Trays"
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1017,7 +924,7 @@ pub fn Production() -> Element {
                             }
                         }
 
-                        // Yield % & Stock in Trays (Auto-Calculated)
+                        // Yield % (Auto-Calculated) & Stock in Trays (Manual)
                         div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                             div { class: "flex flex-col gap-1.5",
                                 div { class: "flex items-center justify-between",
@@ -1032,14 +939,11 @@ pub fn Production() -> Element {
                                     oninput: move |e: Event<FormData>| form_yield.set(sanitize_numeric(&e.value()))
                                 }
                                 span { class: "text-[11px] text-stone-500 dark:text-stone-400",
-                                    "Eggs ÷ {form_flock_size} birds in {form_shed}"
+                                    "Total Eggs (Good + Bad) ÷ {form_flock_size} birds in {form_shed}"
                                 }
                             }
                             div { class: "flex flex-col gap-1.5",
-                                div { class: "flex items-center justify-between",
-                                    Label { html_for: "prod-stock", "Stock in Trays" }
-                                    span { class: "text-[11px] text-blue-600 dark:text-blue-400 font-semibold", "📦 Live Stock after Sales" }
-                                }
+                                Label { html_for: "prod-stock", "Stock in Trays" }
                                 Input {
                                     id: "prod-stock",
                                     r#type: "number",
@@ -1047,9 +951,6 @@ pub fn Production() -> Element {
                                     placeholder: "0",
                                     value: "{form_stock}",
                                     oninput: move |e: Event<FormData>| form_stock.set(sanitize_numeric(&e.value()))
-                                }
-                                span { class: "text-[11px] text-stone-500 dark:text-stone-400",
-                                    "Opening stock after sales ({form_prev_stock:.1} Trays) + Today's collection ({form_trays} Trays)"
                                 }
                             }
                         }

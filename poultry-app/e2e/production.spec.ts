@@ -202,7 +202,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(page.getByRole('button', { name: 'Last 7 Days', exact: true })).toBeVisible();
   });
 
-  test('should render Production records in Table view with correct columns and summary totals', async ({ page }) => {
+  test('should render Production records in Table view with correct columns and entered stock', async ({ page }) => {
     await setupMockRoutes(page);
     await signInAndNavigateToProduction(page);
 
@@ -219,22 +219,20 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(table.getByRole('columnheader', { name: 'Stock (Trays)' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Actions' })).toBeVisible();
 
-    // Verify Row 1 content (Batch A)
+    // Verify Row 1 content (Batch A) including entered stock
     await expect(table.getByRole('cell', { name: '2026-10-22' })).toBeVisible();
     await expect(table.getByRole('cell', { name: 'Batch A' })).toBeVisible();
     await expect(table.getByRole('cell', { name: '1500' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: '120.0' })).toBeVisible();
 
-    // Verify Row 2 content (Batch B)
+    // Verify Row 2 content (Batch B) including entered stock
     await expect(table.getByRole('cell', { name: '2026-10-21' })).toBeVisible();
     await expect(table.getByRole('cell', { name: 'Batch B' })).toBeVisible();
     await expect(table.getByRole('cell', { name: '1200' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: '80.0' })).toBeVisible();
 
-    // Verify Summary Footer (tfoot)
-    const tfoot = table.locator('tfoot');
-    await expect(tfoot).toBeVisible();
-    await expect(tfoot.getByRole('cell', { name: 'TOTAL' })).toBeVisible();
-    await expect(tfoot.getByRole('cell', { name: '2 records' })).toBeVisible();
-    await expect(tfoot.getByRole('cell', { name: '2700' })).toBeVisible(); // 1500 + 1200
+    // Verify Summary Footer (tfoot) is removed
+    await expect(table.locator('tfoot')).toHaveCount(0);
   });
 
   test('should switch between Table Layout and Cards Layout', async ({ page }) => {
@@ -269,7 +267,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await searchInput.fill('Batch B');
     await expect(page.locator('table').getByRole('cell', { name: 'Batch B' })).toBeVisible();
     await expect(page.locator('table').getByRole('cell', { name: 'Batch A' })).not.toBeVisible();
-    await expect(page.locator('tfoot').getByRole('cell', { name: '1 records' })).toBeVisible();
+    await expect(page.locator('table tbody tr')).toHaveCount(1);
 
     // Clear search
     await searchInput.fill('');
@@ -306,6 +304,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     const traysInput = dialog.locator('div:has(> label:has-text("Total Trays")) > input');
     const eggsInput = dialog.locator('div:has(> label:has-text("Total Eggs")) > input');
     const yieldInput = dialog.locator('input[step="0.1"]').nth(1);
+    const stockInput = dialog.locator('#prod-stock');
     const brokenInput = dialog.locator('.grid-cols-3 > div').nth(0).locator('input');
     const dirty1Input = dialog.locator('.grid-cols-3 > div').nth(1).locator('input');
     const mortalityInput = dialog.locator('div:has(> label:has-text("Mortality")) > input');
@@ -313,17 +312,21 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(traysInput).toBeVisible();
     await expect(eggsInput).toBeVisible();
     await expect(yieldInput).toBeVisible();
+    await expect(stockInput).toBeVisible();
+    await expect(stockInput).toHaveValue('');
     await expect(brokenInput).toBeVisible();
     await expect(dirty1Input).toBeVisible();
     await expect(mortalityInput).toBeVisible();
 
-    // Test 2-way calculation: Trays -> Eggs (1 tray = 30 eggs)
+    // Test 2-way calculation: Trays -> Eggs (1 tray = 30 eggs), without auto-calculating Stock
     await traysInput.fill('10');
     await expect(eggsInput).toHaveValue('300');
+    await expect(stockInput).toHaveValue('');
 
-    // Test 2-way calculation: Eggs -> Trays
+    // Test 2-way calculation: Eggs -> Trays, without auto-calculating Stock
     await eggsInput.fill('600');
     await expect(traysInput).toHaveValue('20');
+    await expect(stockInput).toHaveValue('');
 
     // Close sheet via Cancel button
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -354,8 +357,17 @@ test.describe('Production Log Screen E2E Tests', () => {
     const dirty1Input = dialog.locator('.grid-cols-3 > div').nth(1).locator('input');
     await dirty1Input.fill('0.5');
 
+    const stockInput = dialog.locator('#prod-stock');
+    await stockInput.fill('95.5');
+
     const mortalityInput = dialog.locator('div:has(> label:has-text("Mortality")) > input');
     await mortalityInput.fill('3');
+
+    // Verify good/bad split and yield from total eggs (good + bad)
+    await expect(dialog.getByText('Good: 33.0 Trays (990 Eggs)')).toBeVisible();
+    await expect(dialog.getByText('Bad (Broken + Dirty): 2.0 Trays')).toBeVisible();
+    const yieldInput = dialog.locator('input[step="0.1"]').nth(1);
+    await expect(yieldInput).toHaveValue('52.6');
 
     const notesInput = dialog.getByPlaceholder('Vaccination, temperature, adjustments...');
     await notesInput.fill('End of day egg count logged by automation');
@@ -364,9 +376,11 @@ test.describe('Production Log Screen E2E Tests', () => {
     const saveBtn = dialog.getByRole('button', { name: 'Save Record' });
     await saveBtn.click();
 
-    // Verify sheet closes and success toast is displayed
+    // Verify sheet closes, success toast is displayed, and total/good/stock values are shown
     await expect(dialog).not.toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Production record logged successfully.')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('table').getByRole('cell', { name: '95.5' })).toBeVisible();
+    await expect(page.locator('table').getByText('Good: 990')).toBeVisible();
   });
 
   test('should edit an existing production record', async ({ page }) => {
@@ -382,12 +396,15 @@ test.describe('Production Log Screen E2E Tests', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Edit Production Record' })).toBeVisible();
 
-    // Verify pre-populated values
+    // Verify pre-populated values (stored trays and entered stock)
     const traysInput = dialog.locator('div:has(> label:has-text("Total Trays")) > input');
+    const stockInput = dialog.locator('#prod-stock');
     await expect(traysInput).toHaveValue('50');
+    await expect(stockInput).toHaveValue('120');
 
-    // Modify total trays
+    // Modify total trays and verify stock does not auto-recalculate
     await traysInput.fill('55');
+    await expect(stockInput).toHaveValue('120');
 
     // Submit Update
     const updateBtn = dialog.getByRole('button', { name: 'Update Record' });
