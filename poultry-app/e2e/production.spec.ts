@@ -480,6 +480,36 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(shedSelect.locator('option', { hasText: 'Batch X' })).toBeAttached();
   });
 
+  test('should show non-editable daily summary row and card when a date has multiple entries', async ({ page }) => {
+    const sameDayRecords = [
+      { ...mockProductionRecords[0], id: 'day-1', date: '2026-10-22', shed_name: 'Batch A', total_trays: 50.0, egg_count_good: 1395, egg_count_damaged: 2.0, dirty_cat1: 1.0, dirty_cat2: 0.5, production_percentage: 75.0, stock_in_trays: 120.0, mortality_count: 5 },
+      { ...mockProductionRecords[1], id: 'day-2', date: '2026-10-22', shed_name: 'Batch B', total_trays: 40.0, egg_count_good: 1155, egg_count_damaged: 1.0, dirty_cat1: 0.5, dirty_cat2: 0.0, production_percentage: 85.0, stock_in_trays: 80.0, mortality_count: 2 },
+    ];
+    await setupMockRoutes(page, sameDayRecords);
+    await signInAndNavigateToProduction(page);
+
+    // Table view: 2 entry rows + 1 non-editable summary row (sum of all, average yield)
+    const rows = page.locator('table tbody tr');
+    await expect(rows).toHaveCount(3);
+    const summaryRow = rows.nth(2);
+    await expect(summaryRow).toContainText('Daily Summary (2 entries)');
+    await expect(summaryRow).toContainText('90.0');
+    await expect(summaryRow).toContainText('2700');
+    await expect(summaryRow).toContainText('Good: 2550');
+    await expect(summaryRow).toContainText('3.0');
+    await expect(summaryRow).toContainText('1.5 | 0.5');
+    await expect(summaryRow).toContainText('80.0%');
+    await expect(summaryRow).toContainText('200.0');
+    await expect(summaryRow).toContainText('Daily Total');
+    await expect(summaryRow.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+    await expect(summaryRow.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+
+    // Cards view: non-editable Daily Summary card
+    await page.locator('button[title="Cards Layout"]').click();
+    await expect(page.getByText('Daily Summary (2 entries)')).toBeVisible();
+    await expect(page.getByText('Avg Yield: 80.0%')).toBeVisible();
+  });
+
   /**
    * Real API Flow: Production Log screen with live Neon backend API
    */

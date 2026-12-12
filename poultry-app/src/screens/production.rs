@@ -15,6 +15,15 @@ use crate::components::sheet::{Sheet, SheetFooter, SheetHeader, SheetTitle};
 use crate::models::DailyProduction;
 use crate::services::*;
 
+/// Returns total trays for a saved record (`total_trays` includes good + bad).
+fn record_total_trays(r: &DailyProduction) -> f64 {
+    if r.total_trays > 0.0 {
+        r.total_trays
+    } else {
+        (r.egg_count_good as f64) / 30.0
+    }
+}
+
 /// Returns total eggs for a saved record (`total_trays` includes good + bad).
 fn record_total_eggs(r: &DailyProduction) -> i32 {
     if r.total_trays > 0.0 {
@@ -22,6 +31,79 @@ fn record_total_eggs(r: &DailyProduction) -> i32 {
     } else {
         r.egg_count_good
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct DailySummary {
+    date: String,
+    entry_count: usize,
+    total_trays: f64,
+    total_eggs: i32,
+    good_eggs: i32,
+    damaged_trays: f64,
+    dirty_cat1: f64,
+    dirty_cat2: f64,
+    avg_yield: f64,
+    stock_trays: f64,
+    mortality: i32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct DailyLogGroup {
+    entries: Vec<DailyProduction>,
+    summary: DailySummary,
+}
+
+/// Aggregates all entries for a single day (sum of all quantities, average of yield %).
+fn summarize_day(date: String, entries: &[DailyProduction]) -> DailySummary {
+    let entry_count = entries.len();
+    let total_trays = entries.iter().map(record_total_trays).sum();
+    let total_eggs = entries.iter().map(record_total_eggs).sum();
+    let good_eggs = entries.iter().map(|r| r.egg_count_good).sum();
+    let damaged_trays = entries.iter().map(|r| r.egg_count_damaged).sum();
+    let dirty_cat1 = entries.iter().map(|r| r.dirty_cat1).sum();
+    let dirty_cat2 = entries.iter().map(|r| r.dirty_cat2).sum();
+    let avg_yield = if entry_count > 0 {
+        entries.iter().map(|r| r.production_percentage).sum::<f64>() / (entry_count as f64)
+    } else {
+        0.0
+    };
+    let stock_trays = entries.iter().map(|r| r.stock_in_trays).sum();
+    let mortality = entries.iter().map(|r| r.mortality_count).sum();
+
+    DailySummary {
+        date,
+        entry_count,
+        total_trays,
+        total_eggs,
+        good_eggs,
+        damaged_trays,
+        dirty_cat1,
+        dirty_cat2,
+        avg_yield,
+        stock_trays,
+        mortality,
+    }
+}
+
+/// Groups production records by date (descending) with a daily summary for each day.
+fn group_records_by_date(records: Vec<DailyProduction>) -> Vec<DailyLogGroup> {
+    let mut grouped: Vec<(String, Vec<DailyProduction>)> = Vec::new();
+    for rec in records {
+        if let Some((_, list)) = grouped.iter_mut().find(|(d, _)| d == &rec.date) {
+            list.push(rec);
+        } else {
+            grouped.push((rec.date.clone(), vec![rec]));
+        }
+    }
+    grouped.sort_by(|a, b| b.0.cmp(&a.0));
+    grouped
+        .into_iter()
+        .map(|(date, entries)| {
+            let summary = summarize_day(date, &entries);
+            DailyLogGroup { entries, summary }
+        })
+        .collect()
 }
 
 /// Sorts records chronologically by date, creation timestamp, and ID.
@@ -560,6 +642,8 @@ pub fn Production() -> Element {
         matches_date && matches_batch && matches_search
     }).collect();
 
+    let daily_groups = group_records_by_date(filtered_records);
+
     let title_str = tr("production");
     let log_btn_str = tr("log-production");
     let search_ph = tr("search-placeholder");
@@ -668,7 +752,7 @@ pub fn Production() -> Element {
 
                     // Production Register Table or Cards
                     match logs.cloned() {
-                        Some(Ok(_)) if !filtered_records.is_empty() && view_layout() == ViewLayout::Table => rsx! {
+                        Some(Ok(_)) if !daily_groups.is_empty() && view_layout() == ViewLayout::Table => rsx! {
                             Card {
                                 div { class: "overflow-x-auto",
                                     table { class: "w-full text-sm text-left border-collapse",
@@ -686,47 +770,86 @@ pub fn Production() -> Element {
                                             }
                                         }
                                         tbody { class: "divide-y divide-stone-200 dark:divide-stone-800",
-                                            for item in filtered_records.iter() {
-                                                {
-                                                    let edit_item = item.clone();
-                                                    let del_id = item.id.clone();
-                                                    let item_total_eggs = record_total_eggs(item);
-                                                    rsx! {
-                                                        tr {
-                                                            key: "{item.id}",
-                                                            class: "hover:bg-gray-50 dark:hover:bg-stone-800/60 transition-colors",
-                                                            td { class: "px-4 py-3 font-medium text-stone-900 dark:text-stone-100 whitespace-nowrap", "{item.date}" }
-                                                            td { class: "px-4 py-3 font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap", "{item.shed_name}" }
-                                                            td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300",
-                                                                if item.total_trays > 0.0 { "{item.total_trays:.1}" } else { "{(item.egg_count_good as f64 / 30.0):.1}" }
-                                                            }
-                                                            td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap",
-                                                                div { "{item_total_eggs}" }
-                                                                if item.egg_count_good < item_total_eggs {
-                                                                    span { class: "text-[10px] text-stone-400 font-normal block", "Good: {item.egg_count_good}" }
+                                            for group in daily_groups.iter() {
+                                                for item in group.entries.iter() {
+                                                    {
+                                                        let edit_item = item.clone();
+                                                        let del_id = item.id.clone();
+                                                        let item_total_trays = record_total_trays(item);
+                                                        let item_total_eggs = record_total_eggs(item);
+                                                        rsx! {
+                                                            tr {
+                                                                key: "{item.id}",
+                                                                class: "hover:bg-gray-50 dark:hover:bg-stone-800/60 transition-colors",
+                                                                td { class: "px-4 py-3 font-medium text-stone-900 dark:text-stone-100 whitespace-nowrap", "{item.date}" }
+                                                                td { class: "px-4 py-3 font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap", "{item.shed_name}" }
+                                                                td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300", "{item_total_trays:.1}" }
+                                                                td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap",
+                                                                    div { "{item_total_eggs}" }
+                                                                    if item.egg_count_good < item_total_eggs {
+                                                                        span { class: "text-[10px] text-stone-400 font-normal block", "Good: {item.egg_count_good}" }
+                                                                    }
+                                                                }
+                                                                td { class: "px-4 py-3 text-right font-medium text-red-600 dark:text-red-400", "{item.egg_count_damaged:.1}" }
+                                                                td { class: "px-4 py-3 text-center font-medium text-amber-600 dark:text-amber-300", "{item.dirty_cat1:.1} | {item.dirty_cat2:.1}" }
+                                                                td { class: "px-4 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400",
+                                                                    if item.production_percentage > 0.0 { "{item.production_percentage:.1}%" } else { "-" }
+                                                                }
+                                                                td { class: "px-4 py-3 text-right font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap",
+                                                                    "{item.stock_in_trays:.1}"
+                                                                }
+                                                                td { class: "px-4 py-3 text-right whitespace-nowrap",
+                                                                    div { class: "flex items-center justify-end gap-2",
+                                                                        Button {
+                                                                            variant: ButtonVariant::Outline,
+                                                                            onclick: move |_| open_edit_sheet(edit_item.clone()),
+                                                                            "{edit_str}"
+                                                                        }
+                                                                        Button {
+                                                                            variant: ButtonVariant::Destructive,
+                                                                            onclick: move |_| {
+                                                                                delete_id.set(Some(del_id.clone()));
+                                                                            },
+                                                                            "{delete_str}"
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
-                                                            td { class: "px-4 py-3 text-right font-medium text-red-600 dark:text-red-400", "{item.egg_count_damaged:.1}" }
-                                                            td { class: "px-4 py-3 text-center font-medium text-amber-600 dark:text-amber-300", "{item.dirty_cat1:.1} | {item.dirty_cat2:.1}" }
-                                                            td { class: "px-4 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400",
-                                                                if item.production_percentage > 0.0 { "{item.production_percentage:.1}%" } else { "-" }
-                                                            }
-                                                            td { class: "px-4 py-3 text-right font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap",
-                                                                "{item.stock_in_trays:.1}"
-                                                            }
-                                                            td { class: "px-4 py-3 text-right whitespace-nowrap",
-                                                                div { class: "flex items-center justify-end gap-2",
-                                                                    Button {
-                                                                        variant: ButtonVariant::Outline,
-                                                                        onclick: move |_| open_edit_sheet(edit_item.clone()),
-                                                                        "{edit_str}"
+                                                        }
+                                                    }
+                                                }
+                                                if group.entries.len() > 1 {
+                                                    {
+                                                        let summary = &group.summary;
+                                                        rsx! {
+                                                            tr {
+                                                                key: "summary-{summary.date}",
+                                                                class: "bg-amber-50/70 dark:bg-stone-800/80 font-semibold border-t border-b border-amber-200/80 dark:border-stone-700 text-stone-900 dark:text-stone-100",
+                                                                td { class: "px-4 py-2.5 whitespace-nowrap", "{summary.date}" }
+                                                                td { class: "px-4 py-2.5 whitespace-nowrap text-amber-800 dark:text-amber-300",
+                                                                    "Daily Summary ({summary.entry_count} entries)"
+                                                                }
+                                                                td { class: "px-4 py-2.5 text-right text-amber-700 dark:text-amber-300", "{summary.total_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
+                                                                    div { "{summary.total_eggs}" }
+                                                                    if summary.good_eggs < summary.total_eggs {
+                                                                        span { class: "text-[10px] text-stone-500 dark:text-stone-400 font-normal block", "Good: {summary.good_eggs}" }
                                                                     }
-                                                                    Button {
-                                                                        variant: ButtonVariant::Destructive,
-                                                                        onclick: move |_| {
-                                                                            delete_id.set(Some(del_id.clone()));
-                                                                        },
-                                                                        "{delete_str}"
+                                                                }
+                                                                td { class: "px-4 py-2.5 text-right text-red-700 dark:text-red-300", "{summary.damaged_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-center text-amber-700 dark:text-amber-300", "{summary.dirty_cat1:.1} | {summary.dirty_cat2:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
+                                                                    if summary.avg_yield > 0.0 {
+                                                                        div { "{summary.avg_yield:.1}%" }
+                                                                        span { class: "text-[10px] text-stone-500 dark:text-stone-400 font-normal block", "avg" }
+                                                                    } else {
+                                                                        "-"
+                                                                    }
+                                                                }
+                                                                td { class: "px-4 py-2.5 text-right text-blue-700 dark:text-blue-300 whitespace-nowrap", "{summary.stock_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right whitespace-nowrap",
+                                                                    span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-stone-200/70 dark:bg-stone-700 text-stone-600 dark:text-stone-300",
+                                                                        "Daily Total"
                                                                     }
                                                                 }
                                                             }
@@ -739,87 +862,151 @@ pub fn Production() -> Element {
                                 }
                             }
                         },
-                        Some(Ok(_)) if !filtered_records.is_empty() => rsx! {
+                        Some(Ok(_)) if !daily_groups.is_empty() => rsx! {
                             div { class: "flex flex-col gap-4",
-                                for item in filtered_records.iter() {
-                                    {
-                                        let edit_item = item.clone();
-                                        let del_id = item.id.clone();
-                                        let card_total_eggs = record_total_eggs(item);
-                                        rsx! {
-                                            Card { key: "{item.id}", class: "border-l-4 border-l-amber-500 dark:border-l-amber-400",
-                                                div { class: "p-4 sm:p-5 flex flex-col gap-3",
-                                                    div { class: "flex justify-between items-center",
-                                                        div { class: "flex items-center gap-2",
-                                                            span { class: "text-sm font-semibold text-stone-900 dark:text-stone-100", "🗓️ {item.date}" }
-                                                            span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800",
-                                                                "🏷️ {item.shed_name}"
+                                for group in daily_groups.iter() {
+                                    for item in group.entries.iter() {
+                                        {
+                                            let edit_item = item.clone();
+                                            let del_id = item.id.clone();
+                                            let card_total_trays = record_total_trays(item);
+                                            let card_total_eggs = record_total_eggs(item);
+                                            rsx! {
+                                                Card { key: "{item.id}", class: "border-l-4 border-l-amber-500 dark:border-l-amber-400",
+                                                    div { class: "p-4 sm:p-5 flex flex-col gap-3",
+                                                        div { class: "flex justify-between items-center",
+                                                            div { class: "flex items-center gap-2",
+                                                                span { class: "text-sm font-semibold text-stone-900 dark:text-stone-100", "🗓️ {item.date}" }
+                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800",
+                                                                    "🏷️ {item.shed_name}"
+                                                                }
+                                                            }
+                                                            if item.production_percentage > 0.0 {
+                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800",
+                                                                    "Yield: {item.production_percentage:.1}%"
+                                                                }
                                                             }
                                                         }
-                                                        if item.production_percentage > 0.0 {
-                                                            span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800",
-                                                                "Yield: {item.production_percentage:.1}%"
+                                                        div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-stone-50 dark:bg-stone-800/50 rounded-lg p-3 border border-stone-200/60 dark:border-stone-700/60 text-xs",
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Trays" }
+                                                                p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{card_total_trays:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Eggs" }
+                                                                p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{item.egg_count_good}" }
+                                                                if item.egg_count_good < card_total_eggs {
+                                                                    p { class: "text-[10px] text-stone-400 font-normal", "of {card_total_eggs} total" }
+                                                                }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Broken Egg Trays" }
+                                                                p { class: "text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5", "{item.egg_count_damaged:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Stock in Trays" }
+                                                                p { class: "text-base font-bold text-blue-600 dark:text-blue-400 mt-0.5", "{item.stock_in_trays:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Dirty (Regular | Large)" }
+                                                                p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{item.dirty_cat1:.1} | {item.dirty_cat2:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Laying Yield" }
+                                                                p { class: "text-sm font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5",
+                                                                    if item.production_percentage > 0.0 { "{item.production_percentage:.1}%" } else { "-" }
+                                                                }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Mortality" }
+                                                                p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{item.mortality_count}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Status" }
+                                                                p { class: "text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "Logged" }
+                                                            }
+                                                        }
+                                                        if let Some(notes) = &item.notes {
+                                                            if !notes.is_empty() {
+                                                                p { class: "text-xs text-stone-500 dark:text-stone-400 italic bg-stone-100/50 dark:bg-stone-800/30 p-2 rounded", "Note: {notes}" }
+                                                            }
+                                                        }
+                                                        div { class: "flex justify-end gap-2 pt-1 border-t border-stone-100 dark:border-stone-800",
+                                                            Button {
+                                                                variant: ButtonVariant::Outline,
+                                                                onclick: move |_| open_edit_sheet(edit_item.clone()),
+                                                                "{edit_str}"
+                                                            }
+                                                            Button {
+                                                                variant: ButtonVariant::Destructive,
+                                                                onclick: move |_| {
+                                                                    delete_id.set(Some(del_id.clone()));
+                                                                },
+                                                                "{delete_str}"
                                                             }
                                                         }
                                                     }
-                                                    div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-stone-50 dark:bg-stone-800/50 rounded-lg p-3 border border-stone-200/60 dark:border-stone-700/60 text-xs",
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Trays" }
-                                                            p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5",
-                                                                if item.total_trays > 0.0 { "{item.total_trays:.1}" } else { "{(item.egg_count_good as f64 / 30.0):.1}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if group.entries.len() > 1 {
+                                        {
+                                            let summary = &group.summary;
+                                            rsx! {
+                                                Card { key: "summary-{summary.date}", class: "border-l-4 border-l-blue-500 dark:border-l-blue-400 bg-amber-50/40 dark:bg-stone-800/70",
+                                                    div { class: "p-4 sm:p-5 flex flex-col gap-3",
+                                                        div { class: "flex justify-between items-center",
+                                                            div { class: "flex items-center gap-2",
+                                                                span { class: "text-sm font-semibold text-stone-900 dark:text-stone-100", "📊 {summary.date}" }
+                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800",
+                                                                    "Daily Summary ({summary.entry_count} entries)"
+                                                                }
+                                                            }
+                                                            if summary.avg_yield > 0.0 {
+                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800",
+                                                                    "Avg Yield: {summary.avg_yield:.1}%"
+                                                                }
                                                             }
                                                         }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Eggs" }
-                                                            p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{item.egg_count_good}" }
-                                                            if item.egg_count_good < card_total_eggs {
-                                                                p { class: "text-[10px] text-stone-400 font-normal", "of {card_total_eggs} total" }
+                                                        div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-white/70 dark:bg-stone-900/50 rounded-lg p-3 border border-amber-200/60 dark:border-stone-700/60 text-xs",
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Trays" }
+                                                                p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{summary.total_trays:.1}" }
                                                             }
-                                                        }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Broken Egg Trays" }
-                                                            p { class: "text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5", "{item.egg_count_damaged:.1}" }
-                                                        }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Stock in Trays" }
-                                                            p { class: "text-base font-bold text-blue-600 dark:text-blue-400 mt-0.5", "{item.stock_in_trays:.1}" }
-                                                        }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Dirty (Regular | Large)" }
-                                                            p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{item.dirty_cat1:.1} | {item.dirty_cat2:.1}" }
-                                                        }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Laying Yield" }
-                                                            p { class: "text-sm font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5",
-                                                                if item.production_percentage > 0.0 { "{item.production_percentage:.1}%" } else { "-" }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Eggs" }
+                                                                p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{summary.good_eggs}" }
+                                                                if summary.good_eggs < summary.total_eggs {
+                                                                    p { class: "text-[10px] text-stone-400 font-normal", "of {summary.total_eggs} total" }
+                                                                }
                                                             }
-                                                        }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Mortality" }
-                                                            p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{item.mortality_count}" }
-                                                        }
-                                                        div {
-                                                            p { class: "text-stone-500 dark:text-stone-400 font-medium", "Status" }
-                                                            p { class: "text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "Logged" }
-                                                        }
-                                                    }
-                                                    if let Some(notes) = &item.notes {
-                                                        if !notes.is_empty() {
-                                                            p { class: "text-xs text-stone-500 dark:text-stone-400 italic bg-stone-100/50 dark:bg-stone-800/30 p-2 rounded", "Note: {notes}" }
-                                                        }
-                                                    }
-                                                    div { class: "flex justify-end gap-2 pt-1 border-t border-stone-100 dark:border-stone-800",
-                                                        Button {
-                                                            variant: ButtonVariant::Outline,
-                                                            onclick: move |_| open_edit_sheet(edit_item.clone()),
-                                                            "{edit_str}"
-                                                        }
-                                                        Button {
-                                                            variant: ButtonVariant::Destructive,
-                                                            onclick: move |_| {
-                                                                delete_id.set(Some(del_id.clone()));
-                                                            },
-                                                            "{delete_str}"
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Broken Egg Trays" }
+                                                                p { class: "text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5", "{summary.damaged_trays:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Stock in Trays" }
+                                                                p { class: "text-base font-bold text-blue-600 dark:text-blue-400 mt-0.5", "{summary.stock_trays:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Dirty (Regular | Large)" }
+                                                                p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{summary.dirty_cat1:.1} | {summary.dirty_cat2:.1}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Avg Laying Yield" }
+                                                                p { class: "text-sm font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5",
+                                                                    if summary.avg_yield > 0.0 { "{summary.avg_yield:.1}%" } else { "-" }
+                                                                }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Mortality" }
+                                                                p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{summary.mortality}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Type" }
+                                                                p { class: "text-sm font-bold text-blue-600 dark:text-blue-400 mt-0.5", "Daily Total" }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1272,5 +1459,68 @@ mod tests {
         assert!(!is_first_shed_entry(&records, Some(2000), "Batch A", Some("r2")));
         assert!(!is_first_shed_entry(&records, Some(2000), "Batch A", None));
         assert!(is_first_shed_entry(&records, None, "Batch C", None));
+    }
+
+    #[test]
+    fn test_group_records_by_date_five_entries_daily_summary() {
+        let mut r1 = make_record("1", "2026-12-12", "Batch A", 1995, 5, 10.0, 70.0);
+        r1.egg_count_good = 270;
+        r1.egg_count_damaged = 0.5;
+        r1.dirty_cat1 = 0.5;
+        r1.dirty_cat2 = 0.0;
+        r1.stock_in_trays = 20.0;
+
+        let mut r2 = make_record("2", "2026-12-12", "Batch B", 1998, 2, 20.0, 80.0);
+        r2.egg_count_good = 540;
+        r2.egg_count_damaged = 1.0;
+        r2.dirty_cat1 = 0.5;
+        r2.dirty_cat2 = 0.5;
+        r2.stock_in_trays = 30.0;
+
+        let mut r3 = make_record("3", "2026-12-12", "Batch C", 1999, 1, 30.0, 90.0);
+        r3.egg_count_good = 870;
+        r3.egg_count_damaged = 1.0;
+        r3.dirty_cat1 = 0.0;
+        r3.dirty_cat2 = 0.0;
+        r3.stock_in_trays = 40.0;
+
+        let mut r4 = make_record("4", "2026-12-12", "Batch D", 1997, 3, 15.0, 75.0);
+        r4.egg_count_good = 420;
+        r4.egg_count_damaged = 0.5;
+        r4.dirty_cat1 = 0.5;
+        r4.dirty_cat2 = 0.0;
+        r4.stock_in_trays = 25.0;
+
+        let mut r5 = make_record("5", "2026-12-12", "Batch E", 1996, 4, 25.0, 85.0);
+        r5.egg_count_good = 705;
+        r5.egg_count_damaged = 0.5;
+        r5.dirty_cat1 = 0.5;
+        r5.dirty_cat2 = 0.5;
+        r5.stock_in_trays = 35.0;
+
+        let r_prev = make_record("6", "2026-12-11", "Batch A", 2000, 0, 10.0, 72.0);
+
+        let groups = group_records_by_date(vec![r1, r2, r3, r4, r5, r_prev]);
+        assert_eq!(groups.len(), 2);
+
+        // First group: 2026-12-12 with 5 entries
+        let dec12 = &groups[0];
+        assert_eq!(dec12.entries.len(), 5);
+        assert_eq!(dec12.summary.date, "2026-12-12");
+        assert_eq!(dec12.summary.entry_count, 5);
+        assert!((dec12.summary.total_trays - 100.0).abs() < 1e-6);
+        assert_eq!(dec12.summary.total_eggs, 3000);
+        assert_eq!(dec12.summary.good_eggs, 2805);
+        assert!((dec12.summary.damaged_trays - 3.5).abs() < 1e-6);
+        assert!((dec12.summary.dirty_cat1 - 2.0).abs() < 1e-6);
+        assert!((dec12.summary.dirty_cat2 - 1.0).abs() < 1e-6);
+        assert!((dec12.summary.avg_yield - 80.0).abs() < 1e-6);
+        assert!((dec12.summary.stock_trays - 150.0).abs() < 1e-6);
+        assert_eq!(dec12.summary.mortality, 15);
+
+        // Second group: 2026-12-11 with 1 entry
+        let dec11 = &groups[1];
+        assert_eq!(dec11.entries.len(), 1);
+        assert_eq!(dec11.summary.date, "2026-12-11");
     }
 }
