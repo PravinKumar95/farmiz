@@ -211,7 +211,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(table).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Date' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Batch / Shed' })).toBeVisible();
-    await expect(table.getByRole('columnheader', { name: 'Total Trays' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Good Trays' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Total Eggs' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Broken Egg Trays' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: /Dirty/i })).toBeVisible();
@@ -219,16 +219,16 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(table.getByRole('columnheader', { name: 'Stock (Trays)' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Actions' })).toBeVisible();
 
-    // Verify Row 1 content (Batch A) including entered stock
+    // Verify Row 1 content (Batch A): 50.0 good trays (1500) + 3.5 bad trays (105) = 1605 total eggs
     await expect(table.getByRole('cell', { name: '2026-10-22' })).toBeVisible();
     await expect(table.getByRole('cell', { name: 'Batch A' })).toBeVisible();
-    await expect(table.getByRole('cell', { name: '1500' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: '1605' })).toBeVisible();
     await expect(table.getByRole('cell', { name: '120.0' })).toBeVisible();
 
-    // Verify Row 2 content (Batch B) including entered stock
+    // Verify Row 2 content (Batch B): 40.0 good trays (1200) + 1.5 bad trays (45) = 1245 total eggs
     await expect(table.getByRole('cell', { name: '2026-10-21' })).toBeVisible();
     await expect(table.getByRole('cell', { name: 'Batch B' })).toBeVisible();
-    await expect(table.getByRole('cell', { name: '1200' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: '1245' })).toBeVisible();
     await expect(table.getByRole('cell', { name: '80.0' })).toBeVisible();
 
     // Verify Summary Footer (tfoot) is removed
@@ -301,8 +301,8 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(dialog.getByRole('heading', { name: 'Log Daily Production' })).toBeVisible();
 
     // Form inputs inside dialog
-    const traysInput = dialog.locator('div:has(> label:has-text("Total Trays")) > input');
-    const eggsInput = dialog.locator('div:has(> label:has-text("Total Eggs")) > input');
+    const traysInput = dialog.locator('div:has(> label:has-text("Good Trays")) > input');
+    const eggsInput = dialog.locator('div:has(> label:has-text("Good Eggs")) > input');
     const yieldInput = dialog.locator('input[step="0.1"]').nth(1);
     const stockInput = dialog.locator('#prod-stock');
     const brokenInput = dialog.locator('.grid-cols-3 > div').nth(0).locator('input');
@@ -348,7 +348,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await shedSelect.selectOption('Batch A');
 
     // Fill form fields
-    const traysInput = dialog.locator('div:has(> label:has-text("Total Trays")) > input');
+    const traysInput = dialog.locator('div:has(> label:has-text("Good Trays")) > input');
     await traysInput.fill('35');
 
     const brokenInput = dialog.locator('.grid-cols-3 > div').nth(0).locator('input');
@@ -363,11 +363,11 @@ test.describe('Production Log Screen E2E Tests', () => {
     const mortalityInput = dialog.locator('div:has(> label:has-text("Mortality")) > input');
     await mortalityInput.fill('3');
 
-    // Verify good/bad split and yield from total eggs (good + bad)
-    await expect(dialog.getByText('Good: 33.0 Trays (990 Eggs)')).toBeVisible();
-    await expect(dialog.getByText('Bad (Broken + Dirty): 2.0 Trays')).toBeVisible();
+    // Verify Total Eggs (Good + Bad = 1050 + 60 = 1110) and Yield % (1110 / 1997 = 55.6%)
+    await expect(dialog.getByText('Total Eggs (Good + Bad): 1110 (37.0 Trays)')).toBeVisible();
+    await expect(dialog.getByText('Bad (Broken + Dirty): 60 Eggs (2.0 Trays)')).toBeVisible();
     const yieldInput = dialog.locator('input[step="0.1"]').nth(1);
-    await expect(yieldInput).toHaveValue('52.6');
+    await expect(yieldInput).toHaveValue('55.6');
 
     const notesInput = dialog.getByPlaceholder('Vaccination, temperature, adjustments...');
     await notesInput.fill('End of day egg count logged by automation');
@@ -376,11 +376,11 @@ test.describe('Production Log Screen E2E Tests', () => {
     const saveBtn = dialog.getByRole('button', { name: 'Save Record' });
     await saveBtn.click();
 
-    // Verify sheet closes, success toast is displayed, and total/good/stock values are shown
+    // Verify sheet closes, success toast is displayed, and good/total/stock values are shown
     await expect(dialog).not.toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Production record logged successfully.')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('table').getByRole('cell', { name: '95.5' })).toBeVisible();
-    await expect(page.locator('table').getByText('Good: 990')).toBeVisible();
+    await expect(page.locator('table').getByText('Good: 1050 + Bad: 60')).toBeVisible();
   });
 
   test('should edit an existing production record', async ({ page }) => {
@@ -396,16 +396,16 @@ test.describe('Production Log Screen E2E Tests', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Edit Production Record' })).toBeVisible();
 
-    // Verify pre-populated values (stored trays and entered stock)
-    const traysInput = dialog.locator('div:has(> label:has-text("Total Trays")) > input');
+    // Verify pre-populated values (stored good trays and entered stock)
+    const traysInput = dialog.locator('div:has(> label:has-text("Good Trays")) > input');
     const yieldInput = dialog.locator('input[step="0.1"]').nth(1);
     const stockInput = dialog.locator('#prod-stock');
     await expect(traysInput).toHaveValue('50');
     await expect(stockInput).toHaveValue('120');
 
-    // Modify total trays and verify yield accounts for mortality once (55 * 30 / 2000 = 82.5) and stock stays unchanged
+    // Modify good trays and verify yield uses Total Eggs (55*30 + 3.5*30 = 1755) / 2000 = 87.8% and stock stays unchanged
     await traysInput.fill('55');
-    await expect(yieldInput).toHaveValue('82.5');
+    await expect(yieldInput).toHaveValue('87.8');
     await expect(stockInput).toHaveValue('120');
 
     // Submit Update
@@ -493,9 +493,9 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(rows).toHaveCount(3);
     const summaryRow = rows.nth(2);
     await expect(summaryRow).toContainText('Daily Summary (2 entries)');
-    await expect(summaryRow).toContainText('90.0');
+    await expect(summaryRow).toContainText('85.0');
     await expect(summaryRow).toContainText('2700');
-    await expect(summaryRow).toContainText('Good: 2550');
+    await expect(summaryRow).toContainText('Good: 2550 + Bad: 150');
     await expect(summaryRow).toContainText('3.0');
     await expect(summaryRow).toContainText('1.5 | 0.5');
     await expect(summaryRow).toContainText('80.0%');

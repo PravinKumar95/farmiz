@@ -15,31 +15,49 @@ use crate::components::sheet::{Sheet, SheetFooter, SheetHeader, SheetTitle};
 use crate::models::DailyProduction;
 use crate::services::*;
 
-/// Returns total trays for a saved record (`total_trays` includes good + bad).
-fn record_total_trays(r: &DailyProduction) -> f64 {
-    if r.total_trays > 0.0 {
-        r.total_trays
-    } else {
+/// Returns bad (broken + dirty) trays for a saved record.
+fn record_bad_trays(r: &DailyProduction) -> f64 {
+    r.egg_count_damaged + r.dirty_cat1 + r.dirty_cat2
+}
+
+/// Returns bad (broken + dirty) eggs for a saved record.
+fn record_bad_eggs(r: &DailyProduction) -> i32 {
+    (record_bad_trays(r) * 30.0).round() as i32
+}
+
+/// Returns good egg trays for a saved record.
+fn record_good_trays(r: &DailyProduction) -> f64 {
+    if r.egg_count_good > 0 {
         (r.egg_count_good as f64) / 30.0
+    } else if r.total_trays > 0.0 {
+        (r.total_trays - record_bad_trays(r)).max(0.0)
+    } else {
+        0.0
     }
 }
 
-/// Returns total eggs for a saved record (`total_trays` includes good + bad).
-fn record_total_eggs(r: &DailyProduction) -> i32 {
-    if r.total_trays > 0.0 {
-        (r.total_trays * 30.0).round() as i32
-    } else {
+/// Returns good eggs for a saved record.
+fn record_good_eggs(r: &DailyProduction) -> i32 {
+    if r.egg_count_good > 0 {
         r.egg_count_good
+    } else {
+        (record_good_trays(r) * 30.0).round() as i32
     }
+}
+
+/// Returns total eggs (good + bad) for a saved record.
+fn record_total_eggs(r: &DailyProduction) -> i32 {
+    record_good_eggs(r) + record_bad_eggs(r)
 }
 
 #[derive(Debug, Clone, PartialEq)]
 struct DailySummary {
     date: String,
     entry_count: usize,
-    total_trays: f64,
+    good_trays: f64,
     total_eggs: i32,
     good_eggs: i32,
+    bad_eggs: i32,
     damaged_trays: f64,
     dirty_cat1: f64,
     dirty_cat2: f64,
@@ -57,9 +75,10 @@ struct DailyLogGroup {
 /// Aggregates all entries for a single day (sum of all quantities, average of yield %).
 fn summarize_day(date: String, entries: &[DailyProduction]) -> DailySummary {
     let entry_count = entries.len();
-    let total_trays = entries.iter().map(record_total_trays).sum();
+    let good_trays = entries.iter().map(record_good_trays).sum();
     let total_eggs = entries.iter().map(record_total_eggs).sum();
-    let good_eggs = entries.iter().map(|r| r.egg_count_good).sum();
+    let good_eggs = entries.iter().map(record_good_eggs).sum();
+    let bad_eggs = entries.iter().map(record_bad_eggs).sum();
     let damaged_trays = entries.iter().map(|r| r.egg_count_damaged).sum();
     let dirty_cat1 = entries.iter().map(|r| r.dirty_cat1).sum();
     let dirty_cat2 = entries.iter().map(|r| r.dirty_cat2).sum();
@@ -74,9 +93,10 @@ fn summarize_day(date: String, entries: &[DailyProduction]) -> DailySummary {
     DailySummary {
         date,
         entry_count,
-        total_trays,
+        good_trays,
         total_eggs,
         good_eggs,
+        bad_eggs,
         damaged_trays,
         dirty_cat1,
         dirty_cat2,
@@ -329,8 +349,17 @@ pub fn Production() -> Element {
         }
     };
 
-    // Helper: Resolve total eggs from inputs (preferring explicit Total Eggs input if > 0)
-    let resolve_total_eggs = |trays_val: &str, eggs_val: &str| -> f64 {
+    // Helper: Format tray count cleanly without trailing float noise
+    let format_trays = |val: f64| -> String {
+        if (val.fract()).abs() < 0.001 {
+            format!("{:.0}", val)
+        } else {
+            format!("{:.1}", val)
+        }
+    };
+
+    // Helper: Resolve good eggs from Good Trays / Good Eggs inputs
+    let resolve_good_eggs = |trays_val: &str, eggs_val: &str| -> f64 {
         let trays = trays_val.parse::<f64>().unwrap_or(0.0);
         eggs_val
             .parse::<f64>()
@@ -339,58 +368,65 @@ pub fn Production() -> Element {
             .unwrap_or_else(|| (trays * 30.0).round())
     };
 
-    // Helper: Recalculate live flock size and laying yield % from total trays (good + bad) and mortality
-    let mut recalc_flock_and_yield = move |trays_val: &str, eggs_val: &str, mort_val: &str| {
-        let eggs = resolve_total_eggs(trays_val, eggs_val);
-        let mort = mort_val.parse::<f64>().unwrap_or(0.0);
+    // Helper: Resolve bad eggs (Broken + Dirty Regular + Dirty Large) from defect tray inputs
+    let resolve_bad_trays = |damaged_val: &str, dirty1_val: &str, dirty2_val: &str| -> f64 {
+        damaged_val.parse::<f64>().unwrap_or(0.0)
+            + dirty1_val.parse::<f64>().unwrap_or(0.0)
+            + dirty2_val.parse::<f64>().unwrap_or(0.0)
+    };
+
+    // Helper: Recalculate live flock size and laying yield % from Total Eggs (Good + Bad) and mortality
+    let mut recalc_flock_and_yield = move || {
+        let good_eggs = resolve_good_eggs(&form_trays(), &form_good());
+        let bad_eggs = (resolve_bad_trays(&form_damaged(), &form_dirty1(), &form_dirty2()) * 30.0).round();
+        let total_eggs = good_eggs + bad_eggs;
+        let mort = form_mortality().parse::<f64>().unwrap_or(0.0);
 
         if is_first_entry() {
             let initial = form_flock_size().parse::<f64>().unwrap_or(0.0);
             let active = active_flock_after_mortality(initial, mort);
-            form_yield.set(calc_yield_str(eggs, active));
+            form_yield.set(calc_yield_str(total_eggs, active));
         } else {
             let active_flock = active_flock_after_mortality(form_opening_flock(), mort);
             form_flock_size.set(format!("{:.0}", active_flock));
-            form_yield.set(calc_yield_str(eggs, active_flock));
+            form_yield.set(calc_yield_str(total_eggs, active_flock));
         }
     };
 
-    // Auto-sync Total Trays -> Total Eggs + Auto-calc Yield (Total = Good + Bad)
+    // Auto-sync Good Trays -> Good Eggs + Auto-calc Yield from Total Eggs (Good + Bad)
     let mut handle_trays_change = move |val: String| {
         let clean = sanitize_numeric(&val);
         form_trays.set(clean.clone());
         if clean.is_empty() {
             form_good.set(String::new());
-            recalc_flock_and_yield("", "", &form_mortality());
+            recalc_flock_and_yield();
             return;
         }
         let trays = clean.parse::<f64>().unwrap_or(0.0);
         let eggs = (trays * 30.0).round() as i32;
-        let eggs_str = eggs.to_string();
-        form_good.set(eggs_str.clone());
-
-        recalc_flock_and_yield(&clean, &eggs_str, &form_mortality());
+        form_good.set(eggs.to_string());
+        recalc_flock_and_yield();
     };
 
-    // Auto-sync Total Eggs -> Total Trays + Auto-calc Yield (Total = Good + Bad)
+    // Auto-sync Good Eggs -> Good Trays + Auto-calc Yield from Total Eggs (Good + Bad)
     let mut handle_eggs_change = move |val: String| {
         let clean = sanitize_numeric(&val);
         form_good.set(clean.clone());
         if clean.is_empty() {
             form_trays.set(String::new());
-            recalc_flock_and_yield("", "", &form_mortality());
+            recalc_flock_and_yield();
             return;
         }
         let eggs = clean.parse::<i32>().unwrap_or(0);
         let trays = (eggs as f64) / 30.0;
-        let trays_str = if (trays.fract()).abs() < 0.001 {
-            format!("{:.0}", trays)
-        } else {
-            format!("{:.1}", trays)
-        };
-        form_trays.set(trays_str.clone());
+        form_trays.set(format_trays(trays));
+        recalc_flock_and_yield();
+    };
 
-        recalc_flock_and_yield(&trays_str, &clean, &form_mortality());
+    // When defect tray inputs (Broken / Dirty) change -> recalculate Total Eggs and Yield %
+    let mut handle_defect_change = move |mut target: Signal<String>, val: String| {
+        target.set(sanitize_numeric(&val));
+        recalc_flock_and_yield();
     };
 
     // When user types the starting flock size for a new batch
@@ -399,14 +435,14 @@ pub fn Production() -> Element {
         form_flock_size.set(clean.clone());
         let initial = clean.parse::<f64>().unwrap_or(0.0);
         form_opening_flock.set(initial);
-        recalc_flock_and_yield(&form_trays(), &form_good(), &form_mortality());
+        recalc_flock_and_yield();
     };
 
     // When mortality is updated -> deduct from live flock and recalculate yield
     let mut handle_mortality_change = move |val: String| {
         let clean = sanitize_numeric(&val);
-        form_mortality.set(clean.clone());
-        recalc_flock_and_yield(&form_trays(), &form_good(), &clean);
+        form_mortality.set(clean);
+        recalc_flock_and_yield();
     };
 
     // When date changes -> recalculate opening flock up to that date and yield
@@ -419,7 +455,7 @@ pub fn Production() -> Element {
             let active = active_flock_after_mortality(opening, mort);
             form_flock_size.set(format!("{:.0}", active));
         }
-        recalc_flock_and_yield(&form_trays(), &form_good(), &form_mortality());
+        recalc_flock_and_yield();
     };
 
     // When shed / batch dropdown changes in the form
@@ -441,7 +477,7 @@ pub fn Production() -> Element {
             form_flock_size.set(format!("{:.0}", active));
         }
 
-        recalc_flock_and_yield(&form_trays(), &form_good(), &form_mortality());
+        recalc_flock_and_yield();
     };
 
     // Helper: Populate form fields and open sheet when editing a production record
@@ -469,9 +505,10 @@ pub fn Production() -> Element {
             form_flock_size.set(format!("{:.0}", active));
         }
 
-        let edit_total_eggs = record_total_eggs(&edit_item);
-        form_trays.set(if edit_item.total_trays == 0.0 { String::new() } else { edit_item.total_trays.to_string() });
-        form_good.set(if edit_total_eggs == 0 { String::new() } else { edit_total_eggs.to_string() });
+        let edit_good_trays = record_good_trays(&edit_item);
+        let edit_good_eggs = record_good_eggs(&edit_item);
+        form_trays.set(if edit_good_trays == 0.0 { String::new() } else { format_trays(edit_good_trays) });
+        form_good.set(if edit_good_eggs == 0 { String::new() } else { edit_good_eggs.to_string() });
         form_damaged.set(if edit_item.egg_count_damaged == 0.0 { String::new() } else { edit_item.egg_count_damaged.to_string() });
         form_dirty1.set(if edit_item.dirty_cat1 == 0.0 { String::new() } else { edit_item.dirty_cat1.to_string() });
         form_dirty2.set(if edit_item.dirty_cat2 == 0.0 { String::new() } else { edit_item.dirty_cat2.to_string() });
@@ -511,15 +548,14 @@ pub fn Production() -> Element {
         let initial_flock_to_save = form_flock_size().parse::<u32>().unwrap_or(0);
         let shed_for_save = shed_name.clone();
 
-        let total_trays: f64 = form_trays().parse().unwrap_or(0.0);
-        let total_eggs: i32 = form_good()
+        let good_trays: f64 = form_trays().parse().unwrap_or(0.0);
+        let good: i32 = form_good()
             .parse()
-            .unwrap_or_else(|_| (total_trays * 30.0).round() as i32);
+            .unwrap_or_else(|_| (good_trays * 30.0).round() as i32);
         let damaged: f64 = form_damaged().parse().unwrap_or(0.0);
         let dirty1: f64 = form_dirty1().parse().unwrap_or(0.0);
         let dirty2: f64 = form_dirty2().parse().unwrap_or(0.0);
-        let bad_eggs = ((damaged + dirty1 + dirty2) * 30.0).round() as i32;
-        let good: i32 = (total_eggs - bad_eggs).max(0);
+        let total_trays: f64 = (if good_trays > 0.0 { good_trays } else { (good as f64) / 30.0 }) + damaged + dirty1 + dirty2;
         let yield_pct: f64 = form_yield().parse().unwrap_or(0.0);
         let stock_trays: f64 = form_stock().parse().unwrap_or(0.0);
         let mortality: i32 = form_mortality().parse().unwrap_or(0);
@@ -760,7 +796,7 @@ pub fn Production() -> Element {
                                             tr {
                                                 th { class: "px-4 py-3", "Date" }
                                                 th { class: "px-4 py-3", "Batch / Shed" }
-                                                th { class: "px-4 py-3 text-right", "Total Trays" }
+                                                th { class: "px-4 py-3 text-right", "Good Trays" }
                                                 th { class: "px-4 py-3 text-right", "Total Eggs" }
                                                 th { class: "px-4 py-3 text-right", "Broken Egg Trays" }
                                                 th { class: "px-4 py-3 text-center", "Dirty (Regular | Large)" }
@@ -775,7 +811,9 @@ pub fn Production() -> Element {
                                                     {
                                                         let edit_item = item.clone();
                                                         let del_id = item.id.clone();
-                                                        let item_total_trays = record_total_trays(item);
+                                                        let item_good_trays = record_good_trays(item);
+                                                        let item_good_eggs = record_good_eggs(item);
+                                                        let item_bad_eggs = record_bad_eggs(item);
                                                         let item_total_eggs = record_total_eggs(item);
                                                         rsx! {
                                                             tr {
@@ -783,11 +821,11 @@ pub fn Production() -> Element {
                                                                 class: "hover:bg-gray-50 dark:hover:bg-stone-800/60 transition-colors",
                                                                 td { class: "px-4 py-3 font-medium text-stone-900 dark:text-stone-100 whitespace-nowrap", "{item.date}" }
                                                                 td { class: "px-4 py-3 font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap", "{item.shed_name}" }
-                                                                td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300", "{item_total_trays:.1}" }
+                                                                td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300", "{item_good_trays:.1}" }
                                                                 td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap",
                                                                     div { "{item_total_eggs}" }
-                                                                    if item.egg_count_good < item_total_eggs {
-                                                                        span { class: "text-[10px] text-stone-400 font-normal block", "Good: {item.egg_count_good}" }
+                                                                    if item_bad_eggs > 0 {
+                                                                        span { class: "text-[10px] text-stone-400 font-normal block", "Good: {item_good_eggs} + Bad: {item_bad_eggs}" }
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-3 text-right font-medium text-red-600 dark:text-red-400", "{item.egg_count_damaged:.1}" }
@@ -829,11 +867,11 @@ pub fn Production() -> Element {
                                                                 td { class: "px-4 py-2.5 whitespace-nowrap text-amber-800 dark:text-amber-300",
                                                                     "Daily Summary ({summary.entry_count} entries)"
                                                                 }
-                                                                td { class: "px-4 py-2.5 text-right text-amber-700 dark:text-amber-300", "{summary.total_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right text-amber-700 dark:text-amber-300", "{summary.good_trays:.1}" }
                                                                 td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
                                                                     div { "{summary.total_eggs}" }
-                                                                    if summary.good_eggs < summary.total_eggs {
-                                                                        span { class: "text-[10px] text-stone-500 dark:text-stone-400 font-normal block", "Good: {summary.good_eggs}" }
+                                                                    if summary.bad_eggs > 0 {
+                                                                        span { class: "text-[10px] text-stone-500 dark:text-stone-400 font-normal block", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-red-700 dark:text-red-300", "{summary.damaged_trays:.1}" }
@@ -869,7 +907,9 @@ pub fn Production() -> Element {
                                         {
                                             let edit_item = item.clone();
                                             let del_id = item.id.clone();
-                                            let card_total_trays = record_total_trays(item);
+                                            let card_good_trays = record_good_trays(item);
+                                            let card_good_eggs = record_good_eggs(item);
+                                            let card_bad_eggs = record_bad_eggs(item);
                                             let card_total_eggs = record_total_eggs(item);
                                             rsx! {
                                                 Card { key: "{item.id}", class: "border-l-4 border-l-amber-500 dark:border-l-amber-400",
@@ -889,14 +929,14 @@ pub fn Production() -> Element {
                                                         }
                                                         div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-stone-50 dark:bg-stone-800/50 rounded-lg p-3 border border-stone-200/60 dark:border-stone-700/60 text-xs",
                                                             div {
-                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Trays" }
-                                                                p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{card_total_trays:.1}" }
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Trays" }
+                                                                p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{card_good_trays:.1}" }
                                                             }
                                                             div {
-                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Eggs" }
-                                                                p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{item.egg_count_good}" }
-                                                                if item.egg_count_good < card_total_eggs {
-                                                                    p { class: "text-[10px] text-stone-400 font-normal", "of {card_total_eggs} total" }
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Eggs" }
+                                                                p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{card_total_eggs}" }
+                                                                if card_bad_eggs > 0 {
+                                                                    p { class: "text-[10px] text-stone-400 font-normal", "Good: {card_good_eggs} + Bad: {card_bad_eggs}" }
                                                                 }
                                                             }
                                                             div {
@@ -971,14 +1011,14 @@ pub fn Production() -> Element {
                                                         }
                                                         div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-white/70 dark:bg-stone-900/50 rounded-lg p-3 border border-amber-200/60 dark:border-stone-700/60 text-xs",
                                                             div {
-                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Trays" }
-                                                                p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{summary.total_trays:.1}" }
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Trays" }
+                                                                p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{summary.good_trays:.1}" }
                                                             }
                                                             div {
-                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Eggs" }
-                                                                p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{summary.good_eggs}" }
-                                                                if summary.good_eggs < summary.total_eggs {
-                                                                    p { class: "text-[10px] text-stone-400 font-normal", "of {summary.total_eggs} total" }
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Eggs" }
+                                                                p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{summary.total_eggs}" }
+                                                                if summary.bad_eggs > 0 {
+                                                                    p { class: "text-[10px] text-stone-400 font-normal", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
                                                                 }
                                                             }
                                                             div {
@@ -1120,12 +1160,12 @@ pub fn Production() -> Element {
                             }
                         }
 
-                        // Collection: Total Trays & Total Eggs (Good + Bad, Dual 2-Way Converter)
+                        // Collection: Good Trays & Good Eggs (Dual 2-Way Converter) + Total (Good + Bad)
                         div { class: "p-3 rounded-lg border border-amber-200/80 dark:border-amber-950/60 bg-amber-50/40 dark:bg-amber-950/20 flex flex-col gap-3",
-                            span { class: "text-xs font-semibold uppercase text-amber-800 dark:text-amber-300 tracking-wider", "Egg Collection — Good + Bad (1 Tray = 30 Eggs)" }
+                            span { class: "text-xs font-semibold uppercase text-amber-800 dark:text-amber-300 tracking-wider", "Good Egg Collection (1 Tray = 30 Eggs)" }
                             div { class: "grid grid-cols-2 gap-4",
                                 div { class: "flex flex-col gap-1.5",
-                                    Label { html_for: "prod-trays", "Total Trays" }
+                                    Label { html_for: "prod-trays", "Good Trays" }
                                     Input {
                                         r#type: "number",
                                         step: "0.1",
@@ -1135,7 +1175,7 @@ pub fn Production() -> Element {
                                     }
                                 }
                                 div { class: "flex flex-col gap-1.5",
-                                    Label { html_for: "prod-good", "Total Eggs" }
+                                    Label { html_for: "prod-good", "Good Eggs" }
                                     Input {
                                         r#type: "number",
                                         placeholder: "0",
@@ -1145,29 +1185,20 @@ pub fn Production() -> Element {
                                 }
                             }
                             {
-                                let total_trays_val = form_trays().parse::<f64>().unwrap_or(0.0);
-                                let total_eggs_val = form_good()
-                                    .parse::<i32>()
-                                    .unwrap_or_else(|_| (total_trays_val * 30.0).round() as i32);
-                                let bad_trays_val = form_damaged().parse::<f64>().unwrap_or(0.0)
-                                    + form_dirty1().parse::<f64>().unwrap_or(0.0)
-                                    + form_dirty2().parse::<f64>().unwrap_or(0.0);
-                                let bad_eggs_val = (bad_trays_val * 30.0).round() as i32;
-                                let good_trays_val = (total_trays_val - bad_trays_val).max(0.0);
-                                let good_eggs_val = (total_eggs_val - bad_eggs_val).max(0);
+                                let good_eggs_val = resolve_good_eggs(&form_trays(), &form_good());
+                                let good_trays_val = form_trays().parse::<f64>().unwrap_or_else(|_| good_eggs_val / 30.0);
+                                let bad_trays_val = resolve_bad_trays(&form_damaged(), &form_dirty1(), &form_dirty2());
+                                let bad_eggs_val = (bad_trays_val * 30.0).round();
+                                let total_trays_val = good_trays_val + bad_trays_val;
+                                let total_eggs_val = good_eggs_val + bad_eggs_val;
                                 rsx! {
-                                    if total_trays_val > 0.0 || bad_trays_val > 0.0 {
+                                    if total_eggs_val > 0.0 || bad_trays_val > 0.0 {
                                         div { class: "text-[11px] flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/60 dark:border-amber-900/40",
-                                            span { class: "text-emerald-700 dark:text-emerald-400 font-medium",
-                                                "Good: {good_trays_val:.1} Trays ({good_eggs_val} Eggs)"
+                                            span { class: "text-emerald-700 dark:text-emerald-400 font-semibold",
+                                                "Total Eggs (Good + Bad): {total_eggs_val:.0} ({total_trays_val:.1} Trays)"
                                             }
-                                            span {
-                                                class: if bad_trays_val > total_trays_val { "text-rose-600 dark:text-rose-400 font-semibold" } else { "text-stone-600 dark:text-stone-400" },
-                                                if bad_trays_val > total_trays_val {
-                                                    "Bad (Broken + Dirty): {bad_trays_val:.1} Trays (exceeds Total)"
-                                                } else {
-                                                    "Bad (Broken + Dirty): {bad_trays_val:.1} Trays"
-                                                }
+                                            span { class: "text-stone-600 dark:text-stone-400",
+                                                "Bad (Broken + Dirty): {bad_eggs_val:.0} Eggs ({bad_trays_val:.1} Trays)"
                                             }
                                         }
                                     }
@@ -1188,7 +1219,7 @@ pub fn Production() -> Element {
                                         step: "0.5",
                                         placeholder: "0",
                                         value: "{form_damaged}",
-                                        oninput: move |e: Event<FormData>| form_damaged.set(sanitize_numeric(&e.value()))
+                                        oninput: move |e: Event<FormData>| handle_defect_change(form_damaged, e.value())
                                     }
                                 }
                                 div { class: "flex flex-col justify-between gap-1.5 h-full",
@@ -1200,7 +1231,7 @@ pub fn Production() -> Element {
                                         step: "0.5",
                                         placeholder: "0",
                                         value: "{form_dirty1}",
-                                        oninput: move |e: Event<FormData>| form_dirty1.set(sanitize_numeric(&e.value()))
+                                        oninput: move |e: Event<FormData>| handle_defect_change(form_dirty1, e.value())
                                     }
                                 }
                                 div { class: "flex flex-col justify-between gap-1.5 h-full",
@@ -1212,7 +1243,7 @@ pub fn Production() -> Element {
                                         step: "0.5",
                                         placeholder: "0",
                                         value: "{form_dirty2}",
-                                        oninput: move |e: Event<FormData>| form_dirty2.set(sanitize_numeric(&e.value()))
+                                        oninput: move |e: Event<FormData>| handle_defect_change(form_dirty2, e.value())
                                     }
                                 }
                             }
@@ -1508,9 +1539,10 @@ mod tests {
         assert_eq!(dec12.entries.len(), 5);
         assert_eq!(dec12.summary.date, "2026-12-12");
         assert_eq!(dec12.summary.entry_count, 5);
-        assert!((dec12.summary.total_trays - 100.0).abs() < 1e-6);
-        assert_eq!(dec12.summary.total_eggs, 3000);
+        assert!((dec12.summary.good_trays - 93.5).abs() < 1e-6);
         assert_eq!(dec12.summary.good_eggs, 2805);
+        assert_eq!(dec12.summary.bad_eggs, 195);
+        assert_eq!(dec12.summary.total_eggs, 3000);
         assert!((dec12.summary.damaged_trays - 3.5).abs() < 1e-6);
         assert!((dec12.summary.dirty_cat1 - 2.0).abs() < 1e-6);
         assert!((dec12.summary.dirty_cat2 - 1.0).abs() < 1e-6);
@@ -1522,5 +1554,20 @@ mod tests {
         let dec11 = &groups[1];
         assert_eq!(dec11.entries.len(), 1);
         assert_eq!(dec11.summary.date, "2026-12-11");
+    }
+
+    #[test]
+    fn test_good_trays_and_total_eggs_with_defects() {
+        let mut r = make_record("g1", "2026-12-13", "Batch A", 1995, 5, 53.5, 80.5);
+        r.egg_count_good = 1500;
+        r.egg_count_damaged = 2.0;
+        r.dirty_cat1 = 1.0;
+        r.dirty_cat2 = 0.5;
+
+        assert!((record_good_trays(&r) - 50.0).abs() < 1e-6);
+        assert_eq!(record_good_eggs(&r), 1500);
+        assert_eq!(record_bad_eggs(&r), 105);
+        assert_eq!(record_total_eggs(&r), 1605);
+        assert_eq!(calc_yield_str(record_total_eggs(&r) as f64, 1995.0), "80.5");
     }
 }
