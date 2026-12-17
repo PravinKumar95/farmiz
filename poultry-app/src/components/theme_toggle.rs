@@ -46,7 +46,7 @@ pub fn ThemeToggle() -> Element {
         button {
             r#type: "button",
             onclick: toggle_theme,
-            class: "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 border-stone-300 dark:border-stone-700 transition-colors cursor-pointer",
+            class: "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-medium bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 border-stone-300 dark:border-stone-700 transition-colors cursor-pointer",
             aria_label: "Toggle theme",
             title: if is_dark() { "Switch to Light Mode" } else { "Switch to Dark Mode" },
             if is_dark() {

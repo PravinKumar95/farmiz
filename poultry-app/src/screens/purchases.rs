@@ -188,7 +188,7 @@ pub fn Purchases() -> Element {
                 div { class: "flex justify-between items-center gap-2",
                     div { class: "min-w-0",
                         h1 { class: "text-lg md:text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 truncate", "🛒 {title_str}" }
-                        p { class: "hidden sm:block text-xs text-gray-500 dark:text-gray-400 mt-0.5", "Track raw material purchases, supplier orders & payment balances" }
+                        p { class: "hidden sm:block text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-0.5", "Track raw material purchases, supplier orders & payment balances" }
                     }
                     Button {
                         onclick: move |_| {

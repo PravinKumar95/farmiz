@@ -358,7 +358,7 @@ pub fn Labor() -> Element {
                 div { class: "flex justify-between items-center gap-2",
                     div { class: "min-w-0",
                         h1 { class: "text-lg md:text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 truncate", "👥 {title_str}" }
-                        p { class: "hidden sm:block text-xs text-gray-500 dark:text-gray-400 mt-0.5", "Track daily attendance, cash advances, payroll settlements & worker directory" }
+                        p { class: "hidden sm:block text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-0.5", "Track daily attendance, cash advances, payroll settlements & worker directory" }
                     }
                     if view_mode() == "WORKERS" {
                         Button {

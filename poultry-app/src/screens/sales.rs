@@ -415,7 +415,7 @@ pub fn Sales() -> Element {
                 div { class: "flex justify-between items-center gap-2",
                     div { class: "min-w-0",
                         h1 { class: "text-lg md:text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 truncate", "💰 {title_str}" }
-                        p { class: "hidden sm:block text-xs text-gray-500 dark:text-gray-400 mt-0.5", "Daily standard egg & broken egg sales dispatch and stock receivables" }
+                        p { class: "hidden sm:block text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-0.5", "Daily standard egg & broken egg sales dispatch and stock receivables" }
                     }
                     Button {
                         onclick: move |_| {
@@ -531,7 +531,7 @@ pub fn Sales() -> Element {
                                                                         td { class: "px-4 py-3 font-semibold text-blue-600 dark:text-blue-400 whitespace-nowrap", "{sale.party_name}" }
                                                                         td { class: "px-4 py-3 text-right font-medium text-stone-800 dark:text-stone-200 whitespace-nowrap",
                                                                             div { class: "font-bold text-stone-900 dark:text-stone-100", "{sale_trays:.0} Trays" }
-                                                                            div { class: "text-[10px] text-stone-400 font-normal",
+                                                                            div { class: "text-[10px] sm:text-xs text-stone-400 font-normal",
                                                                                 "{sale.quantity_boxes} Boxes • {sale.total_eggs} Eggs"
                                                                             }
                                                                         }
@@ -541,7 +541,7 @@ pub fn Sales() -> Element {
                                                                         td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300",
                                                                             if sale.less_discount > 0.0 {
                                                                                 div { class: "font-semibold text-stone-900 dark:text-stone-100", "₹{sale.net_rate:.2}" }
-                                                                                div { class: "text-[10px] text-stone-400 line-through", "₹{sale.gross_rate:.2}" }
+                                                                                div { class: "text-[10px] sm:text-xs text-stone-400 line-through", "₹{sale.gross_rate:.2}" }
                                                                             } else {
                                                                                 div { "₹{sale.gross_rate:.2}" }
                                                                             }
@@ -550,7 +550,7 @@ pub fn Sales() -> Element {
                                                                         td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400",
                                                                             div { "₹{sale.received_amount:.2}" }
                                                                             if !sale.payment_mode.is_empty() {
-                                                                                div { class: "text-[10px] font-normal text-stone-400", "{sale.payment_mode}" }
+                                                                                div { class: "text-[10px] sm:text-xs font-normal text-stone-400", "{sale.payment_mode}" }
                                                                             }
                                                                         }
                                                                         td { class: "px-4 py-3 text-right font-semibold text-rose-600 dark:text-rose-400", "₹{sale.balance:.2}" }
@@ -618,9 +618,9 @@ pub fn Sales() -> Element {
                                                     div { class: "flex justify-between items-center text-xs text-gray-500 dark:text-gray-400 font-medium",
                                                         span { "{sale.date}" }
                                                         div { class: "flex items-center gap-1.5",
-                                                            span { class: "px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60", "{sale.size}" }
+                                                            span { class: "px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60", "{sale.size}" }
                                                             if !sale.payment_mode.is_empty() {
-                                                                span { class: "px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400", "{sale.payment_mode}" }
+                                                                span { class: "px-1.5 py-0.5 rounded text-[10px] sm:text-xs font-medium bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400", "{sale.payment_mode}" }
                                                             }
                                                         }
                                                     }
@@ -635,15 +635,15 @@ pub fn Sales() -> Element {
                                                             div { class: "flex flex-col",
                                                                 span { class: "text-gray-500 dark:text-gray-400 mb-0.5", "Trays Sold" }
                                                                 span { class: "font-bold text-gray-900 dark:text-gray-100", "{(sale.total_eggs as f64 / 30.0):.0} Trays" }
-                                                                span { class: "text-[10px] text-gray-400", "{sale.quantity_boxes} Bx ({sale.total_eggs} Eg)" }
+                                                                span { class: "text-[10px] sm:text-xs text-gray-400", "{sale.quantity_boxes} Bx ({sale.total_eggs} Eg)" }
                                                             }
                                                             div { class: "flex flex-col",
                                                                 span { class: "text-gray-500 dark:text-gray-400 mb-0.5", "Received" }
                                                                 span { class: "font-semibold text-green-600 dark:text-green-500", "₹{sale.received_amount:.2}" }
                                                                 if sale.less_discount > 0.0 {
-                                                                    span { class: "text-[10px] text-blue-600 dark:text-blue-400", "Net ₹{sale.net_rate:.2}/egg" }
+                                                                    span { class: "text-[10px] sm:text-xs text-blue-600 dark:text-blue-400", "Net ₹{sale.net_rate:.2}/egg" }
                                                                 } else {
-                                                                    span { class: "text-[10px] text-gray-400", "@ ₹{sale.gross_rate:.2}/egg" }
+                                                                    span { class: "text-[10px] sm:text-xs text-gray-400", "@ ₹{sale.gross_rate:.2}/egg" }
                                                                 }
                                                             }
                                                             div { class: "flex flex-col items-end",
@@ -744,7 +744,7 @@ pub fn Sales() -> Element {
                                                                         td { class: "px-4 py-3 font-semibold text-purple-600 dark:text-purple-400 whitespace-nowrap", "{sale.bakery_name}" }
                                                                         td { class: "px-4 py-3 text-right font-medium text-stone-800 dark:text-stone-200 whitespace-nowrap",
                                                                             div { "{sale.trays_sold} Trays" }
-                                                                            div { class: "text-[10px] text-stone-400 font-normal", "{sale.trays_sold * 30} Eggs" }
+                                                                            div { class: "text-[10px] sm:text-xs text-stone-400 font-normal", "{sale.trays_sold * 30} Eggs" }
                                                                         }
                                                                         td { class: "px-4 py-3 text-right font-medium text-stone-700 dark:text-stone-300", "₹{sale.rate:.2}" }
                                                                         td { class: "px-4 py-3 text-right font-bold text-stone-900 dark:text-stone-100", "₹{sale.amount:.2}" }
@@ -756,7 +756,7 @@ pub fn Sales() -> Element {
                                                                                 "{sale.empty_trays_balance} due"
                                                                             }
                                                                             if sale.return_trays > 0 {
-                                                                                span { class: "block text-[10px] text-stone-400", "Ret: {sale.return_trays}" }
+                                                                                span { class: "block text-[10px] sm:text-xs text-stone-400", "Ret: {sale.return_trays}" }
                                                                             }
                                                                         }
                                                                         td { class: "px-4 py-3 text-right whitespace-nowrap",
@@ -1027,14 +1027,14 @@ pub fn Sales() -> Element {
                                                 if available_good_trays > 0.0 {
                                                     button {
                                                         r#type: "button",
-                                                        class: "text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 underline hover:opacity-80 cursor-pointer",
+                                                        class: "text-[11px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-400 underline hover:opacity-80 cursor-pointer",
                                                         onclick: move |_| handle_trays_change(avail_str.clone()),
                                                         "Sell All"
                                                     }
                                                 }
                                             }
                                         }
-                                        div { class: "text-[11px] text-emerald-700/80 dark:text-emerald-400/80 flex justify-between",
+                                        div { class: "text-[11px] sm:text-xs text-emerald-700/80 dark:text-emerald-400/80 flex justify-between",
                                             span { "Equivalent in Boxes & Eggs:" }
                                             span { "{(effective_good_trays / 7.0):.1} Boxes ({(effective_good_trays * 30.0):.0} Eggs)" }
                                         }
@@ -1047,7 +1047,7 @@ pub fn Sales() -> Element {
                                                 }
                                             }
                                             if remaining_stock < 0.0 {
-                                                div { class: "text-[11px] font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1",
+                                                div { class: "text-[11px] sm:text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1",
                                                     span { "⚠️" }
                                                     span { "Dispatch exceeds current production stock by {(-remaining_stock):.1} trays!" }
                                                 }
@@ -1059,7 +1059,7 @@ pub fn Sales() -> Element {
                                     div { class: "p-3 rounded-lg bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60 flex flex-col gap-2.5",
                                         div { class: "flex items-center justify-between",
                                             Label { html_for: "sale-trays", class: "font-semibold text-stone-900 dark:text-stone-100", "Quantity (Trays — Primary)" }
-                                            span { class: "text-[10px] text-stone-400", "1 Tray = 30 Eggs" }
+                                            span { class: "text-[10px] sm:text-xs text-stone-400", "1 Tray = 30 Eggs" }
                                         }
                                         Input {
                                             id: "sale-trays",
@@ -1072,7 +1072,7 @@ pub fn Sales() -> Element {
                                         // Secondary auto-synced Boxes and Eggs controls
                                         div { class: "grid grid-cols-2 gap-2 pt-1 border-t border-stone-200/60 dark:border-stone-700/60",
                                             div { class: "flex flex-col gap-1",
-                                                Label { html_for: "sale-boxes", class: "text-[11px] text-stone-500 dark:text-stone-400", "Equivalent Boxes (7 Tr/Bx)" }
+                                                Label { html_for: "sale-boxes", class: "text-[11px] sm:text-xs text-stone-500 dark:text-stone-400", "Equivalent Boxes (7 Tr/Bx)" }
                                                 Input {
                                                     id: "sale-boxes",
                                                     r#type: "number",
@@ -1082,7 +1082,7 @@ pub fn Sales() -> Element {
                                                 }
                                             }
                                             div { class: "flex flex-col gap-1",
-                                                Label { html_for: "sale-eggs", class: "text-[11px] text-stone-500 dark:text-stone-400", "Total Eggs" }
+                                                Label { html_for: "sale-eggs", class: "text-[11px] sm:text-xs text-stone-500 dark:text-stone-400", "Total Eggs" }
                                                 Input {
                                                     id: "sale-eggs",
                                                     r#type: "number",
@@ -1189,7 +1189,7 @@ pub fn Sales() -> Element {
                                             if est_bill > 0.0 {
                                                 button {
                                                     r#type: "button",
-                                                    class: "text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer",
+                                                    class: "text-[11px] sm:text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer",
                                                     onclick: move |_| form_received.set(format!("{:.2}", est_bill)),
                                                     "Fill Full ₹{est_bill:.2}"
                                                 }
@@ -1243,14 +1243,14 @@ pub fn Sales() -> Element {
                                                 if available_broken_trays > 0.0 {
                                                     button {
                                                         r#type: "button",
-                                                        class: "text-[11px] font-semibold text-purple-700 dark:text-purple-400 underline hover:opacity-80 cursor-pointer",
+                                                        class: "text-[11px] sm:text-xs font-semibold text-purple-700 dark:text-purple-400 underline hover:opacity-80 cursor-pointer",
                                                         onclick: move |_| form_broken_trays.set(broken_avail_str.clone()),
                                                         "Sell All"
                                                     }
                                                 }
                                             }
                                         }
-                                        div { class: "text-[11px] text-purple-700/80 dark:text-purple-400/80 flex justify-between",
+                                        div { class: "text-[11px] sm:text-xs text-purple-700/80 dark:text-purple-400/80 flex justify-between",
                                             span { "Damaged Eggs Count:" }
                                             span { "{available_broken_trays * 30.0:.0} Eggs" }
                                         }
@@ -1263,7 +1263,7 @@ pub fn Sales() -> Element {
                                                 }
                                             }
                                             if b_remaining < 0.0 {
-                                                div { class: "text-[11px] font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1",
+                                                div { class: "text-[11px] sm:text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1",
                                                     span { "⚠️" }
                                                     span { "Dispatch exceeds available broken stock by {(-b_remaining):.1} trays!" }
                                                 }
@@ -1299,7 +1299,7 @@ pub fn Sales() -> Element {
                                     div { class: "p-3 rounded-lg bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60 flex flex-col gap-2",
                                         div { class: "flex items-center justify-between",
                                             span { class: "text-xs font-semibold text-stone-900 dark:text-stone-100", "🍳 Plastic Tray Ledger" }
-                                            span { class: "text-[10px] text-stone-400", "Track returned empty trays" }
+                                            span { class: "text-[10px] sm:text-xs text-stone-400", "Track returned empty trays" }
                                         }
                                         div { class: "flex flex-col gap-1.5",
                                             Label { html_for: "return-trays", "Returned Empty Trays" }
@@ -1355,7 +1355,7 @@ pub fn Sales() -> Element {
                                             if b_bill > 0.0 {
                                                 button {
                                                     r#type: "button",
-                                                    class: "text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer",
+                                                    class: "text-[11px] sm:text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer",
                                                     onclick: move |_| form_broken_received.set(format!("{:.2}", b_bill)),
                                                     "Fill Full ₹{b_bill:.2}"
                                                 }

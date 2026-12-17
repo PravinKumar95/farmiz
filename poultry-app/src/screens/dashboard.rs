@@ -22,7 +22,7 @@ pub fn Dashboard() -> Element {
             // FIXED HEADER
             div { class: "shrink-0 p-3 md:p-6 pb-2 md:pb-3 border-b border-stone-200/60 dark:border-stone-800 bg-white dark:bg-stone-900 flex flex-col gap-1",
                 h1 { class: "text-lg md:text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 truncate", "🏠 {dash_title}" }
-                p { class: "hidden sm:block text-xs text-gray-500 dark:text-gray-400", "Farm operational summary, today's business metrics & quick overview" }
+                p { class: "hidden sm:block text-xs md:text-sm text-gray-500 dark:text-gray-400", "Farm operational summary, today's business metrics & quick overview" }
             }
 
             // SCROLLABLE CONTENT

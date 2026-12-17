@@ -55,7 +55,7 @@ pub fn PartyDetail(id: String) -> Element {
                         }
                         div { class: "min-w-0",
                             h1 { class: "text-lg md:text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 truncate", "{party_name}" }
-                            p { class: "hidden sm:flex text-xs text-gray-500 dark:text-gray-400 mt-0.5 items-center gap-2", 
+                            p { class: "hidden sm:flex text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-0.5 items-center gap-2", 
                                 span { class: "px-2 py-0.5 rounded text-xs font-semibold bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300", "{party_type}" }
                                 span { "Transaction statement & running ledger balance" }
                             }

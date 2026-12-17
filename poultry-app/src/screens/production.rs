@@ -701,7 +701,7 @@ pub fn Production() -> Element {
                 div { class: "flex justify-between items-center gap-2",
                     div { class: "min-w-0",
                         h1 { class: "text-lg md:text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100 truncate", "🥚 {title_str}" }
-                        p { class: "hidden sm:block text-xs text-gray-500 dark:text-gray-400 mt-0.5", "Daily Batch Production, Dirty/Broken Egg Register & Stock Inventory" }
+                        p { class: "hidden sm:block text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-0.5", "Daily Batch Production, Dirty/Broken Egg Register & Stock Inventory" }
                     }
                     div { class: "flex items-center gap-1.5 shrink-0",
                         Button {
@@ -761,7 +761,7 @@ pub fn Production() -> Element {
                         // Batch Filter Select
                         div { class: "relative shrink-0",
                             select {
-                                class: "h-9 rounded-md border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 sm:px-3 text-xs font-medium text-stone-700 dark:text-stone-300 shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer max-w-[110px] sm:max-w-none",
+                                class: "h-9 rounded-md border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 sm:px-3 text-xs md:text-sm font-medium text-stone-700 dark:text-stone-300 shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer max-w-[110px] sm:max-w-none",
                                 value: selected_batch().unwrap_or_default(),
                                 onchange: move |e: Event<FormData>| {
                                     let val = e.value();
@@ -832,7 +832,7 @@ pub fn Production() -> Element {
                                                                 td { class: "px-4 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap",
                                                                     div { "{item_total_eggs}" }
                                                                     if item_bad_eggs > 0 {
-                                                                        span { class: "text-[10px] text-stone-400 font-normal block", "Good: {item_good_eggs} + Bad: {item_bad_eggs}" }
+                                                                        span { class: "text-[10px] sm:text-xs text-stone-400 font-normal block", "Good: {item_good_eggs} + Bad: {item_bad_eggs}" }
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-3 text-right font-medium text-red-600 dark:text-red-400", "{item.egg_count_damaged:.1}" }
@@ -878,7 +878,7 @@ pub fn Production() -> Element {
                                                                 td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
                                                                     div { "{summary.total_eggs}" }
                                                                     if summary.bad_eggs > 0 {
-                                                                        span { class: "text-[10px] text-stone-500 dark:text-stone-400 font-normal block", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
+                                                                        span { class: "text-[10px] sm:text-xs text-stone-500 dark:text-stone-400 font-normal block", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-red-700 dark:text-red-300", "{summary.damaged_trays:.1}" }
@@ -886,14 +886,14 @@ pub fn Production() -> Element {
                                                                 td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
                                                                     if summary.avg_yield > 0.0 {
                                                                         div { "{summary.avg_yield:.1}%" }
-                                                                        span { class: "text-[10px] text-stone-500 dark:text-stone-400 font-normal block", "avg" }
+                                                                        span { class: "text-[10px] sm:text-xs text-stone-500 dark:text-stone-400 font-normal block", "avg" }
                                                                     } else {
                                                                         "-"
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-blue-700 dark:text-blue-300 whitespace-nowrap", "{summary.stock_trays:.1}" }
                                                                 td { class: "px-4 py-2.5 text-right whitespace-nowrap",
-                                                                    span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-stone-200/70 dark:bg-stone-700 text-stone-600 dark:text-stone-300",
+                                                                    span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] sm:text-xs font-medium bg-stone-200/70 dark:bg-stone-700 text-stone-600 dark:text-stone-300",
                                                                         "Daily Total"
                                                                     }
                                                                 }
@@ -943,7 +943,7 @@ pub fn Production() -> Element {
                                                                 p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Eggs" }
                                                                 p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{card_total_eggs}" }
                                                                 if card_bad_eggs > 0 {
-                                                                    p { class: "text-[10px] text-stone-400 font-normal", "Good: {card_good_eggs} + Bad: {card_bad_eggs}" }
+                                                                    p { class: "text-[10px] sm:text-xs text-stone-400 font-normal", "Good: {card_good_eggs} + Bad: {card_bad_eggs}" }
                                                                 }
                                                             }
                                                             div {
@@ -1025,7 +1025,7 @@ pub fn Production() -> Element {
                                                                 p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Eggs" }
                                                                 p { class: "text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5", "{summary.total_eggs}" }
                                                                 if summary.bad_eggs > 0 {
-                                                                    p { class: "text-[10px] text-stone-400 font-normal", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
+                                                                    p { class: "text-[10px] sm:text-xs text-stone-400 font-normal", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
                                                                 }
                                                             }
                                                             div {
@@ -1136,9 +1136,9 @@ pub fn Production() -> Element {
                                         if is_first_entry() { "Initial Flock Size (Birds)" } else { "Live Birds (Flock)" }
                                     }
                                     if is_first_entry() {
-                                        span { class: "text-[11px] text-amber-600 dark:text-amber-400 font-semibold", "✏️ First entry: Enter count" }
+                                        span { class: "text-[11px] sm:text-xs text-amber-600 dark:text-amber-400 font-semibold", "✏️ First entry: Enter count" }
                                     } else {
-                                        span { class: "text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold", "⚡ Auto-calculated" }
+                                        span { class: "text-[11px] sm:text-xs text-emerald-600 dark:text-emerald-400 font-semibold", "⚡ Auto-calculated" }
                                     }
                                 }
                                 Input {
@@ -1148,7 +1148,7 @@ pub fn Production() -> Element {
                                     value: "{form_flock_size}",
                                     oninput: move |e: Event<FormData>| handle_flock_change(e.value())
                                 }
-                                span { class: "text-[11px] text-stone-500 dark:text-stone-400",
+                                span { class: "text-[11px] sm:text-xs text-stone-500 dark:text-stone-400",
                                     if is_first_entry() {
                                         {
                                             let init_val = form_flock_size().parse::<f64>().unwrap_or(0.0);
@@ -1200,7 +1200,7 @@ pub fn Production() -> Element {
                                 let total_eggs_val = good_eggs_val + bad_eggs_val;
                                 rsx! {
                                     if total_eggs_val > 0.0 || bad_trays_val > 0.0 {
-                                        div { class: "text-[11px] flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/60 dark:border-amber-900/40",
+                                        div { class: "text-[11px] sm:text-xs flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/60 dark:border-amber-900/40",
                                             span { class: "text-emerald-700 dark:text-emerald-400 font-semibold",
                                                 "Total Eggs (Good + Bad): {total_eggs_val:.0} ({total_trays_val:.1} Trays)"
                                             }
@@ -1261,7 +1261,7 @@ pub fn Production() -> Element {
                             div { class: "flex flex-col gap-1.5",
                                 div { class: "flex items-center justify-between",
                                     Label { html_for: "prod-yield", "Laying Yield (%)" }
-                                    span { class: "text-[11px] text-amber-600 dark:text-amber-400 font-semibold", "⚡ Auto-calculated" }
+                                    span { class: "text-[11px] sm:text-xs text-amber-600 dark:text-amber-400 font-semibold", "⚡ Auto-calculated" }
                                 }
                                 Input {
                                     r#type: "number",
@@ -1278,7 +1278,7 @@ pub fn Production() -> Element {
                                         form_flock_size().parse::<f64>().unwrap_or(0.0)
                                     };
                                     rsx! {
-                                        span { class: "text-[11px] text-stone-500 dark:text-stone-400",
+                                        span { class: "text-[11px] sm:text-xs text-stone-500 dark:text-stone-400",
                                             "Total Eggs (Good + Bad) ÷ {live_birds_for_yield:.0} live birds in {form_shed}"
                                         }
                                     }

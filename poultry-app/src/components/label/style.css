@@ -6,3 +6,9 @@
   font-size: 0.8rem;
   line-height: 1.25;
 }
+
+@media (min-width: 640px) {
+  .dx-label {
+    font-size: 0.875rem;
+  }
+}

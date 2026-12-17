@@ -1384,8 +1384,8 @@
     .sm\:inline {
       display: inline;
     }
-    .sm\:h-6 {
-      height: calc(var(--spacing) * 6);
+    .sm\:h-7 {
+      height: calc(var(--spacing) * 7);
     }
     .sm\:w-64 {
       width: calc(var(--spacing) * 64);
@@ -1435,12 +1435,17 @@
     .sm\:text-left {
       text-align: left;
     }
+    .sm\:text-xs {
+      font-size: var(--text-xs);
+      line-height: var(--tw-leading, var(--text-xs--line-height));
+    }
+    .sm\:text-sm {
+      font-size: var(--text-sm);
+      line-height: var(--tw-leading, var(--text-sm--line-height));
+    }
     .sm\:text-3xl {
       font-size: var(--text-3xl);
       line-height: var(--tw-leading, var(--text-3xl--line-height));
-    }
-    .sm\:text-\[11px\] {
-      font-size: 11px;
     }
   }
   @media (width >= 48rem) {
@@ -1461,6 +1466,10 @@
     }
     .md\:pb-20 {
       padding-bottom: calc(var(--spacing) * 20);
+    }
+    .md\:text-sm {
+      font-size: var(--text-sm);
+      line-height: var(--tw-leading, var(--text-sm--line-height));
     }
     .md\:text-2xl {
       font-size: var(--text-2xl);

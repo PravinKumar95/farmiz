@@ -17,7 +17,7 @@ pub struct LayoutToggleProps {
 pub fn LayoutToggle(props: LayoutToggleProps) -> Element {
     let is_table = props.selected == ViewLayout::Table;
     rsx! {
-        div { class: "inline-flex p-0.5 bg-stone-100 dark:bg-stone-800/90 rounded-lg border border-stone-200/80 dark:border-stone-700/60 text-xs font-medium shrink-0",
+        div { class: "inline-flex p-0.5 bg-stone-100 dark:bg-stone-800/90 rounded-lg border border-stone-200/80 dark:border-stone-700/60 text-xs md:text-sm font-medium shrink-0",
             button {
                 r#type: "button",
                 title: "Table Layout",

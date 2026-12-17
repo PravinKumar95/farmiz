@@ -155,9 +155,9 @@ pub fn DateRangeFilter(props: DateRangeFilterProps) -> Element {
                                     key: "{key}",
                                     r#type: "button",
                                     class: if is_active {
-                                        "px-2.5 py-1 rounded-md bg-blue-600 dark:bg-blue-600 text-white text-[11px] font-semibold shadow-xs whitespace-nowrap shrink-0 transition-all cursor-pointer ring-1 ring-blue-500/50"
+                                        "px-2.5 py-1 rounded-md bg-blue-600 dark:bg-blue-600 text-white text-[11px] sm:text-xs font-semibold shadow-xs whitespace-nowrap shrink-0 transition-all cursor-pointer ring-1 ring-blue-500/50"
                                     } else {
-                                        "px-2.5 py-1 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200 hover:bg-stone-200/80 dark:hover:bg-stone-700/80 text-[11px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer border border-stone-200/70 dark:border-stone-700/60"
+                                        "px-2.5 py-1 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200 hover:bg-stone-200/80 dark:hover:bg-stone-700/80 text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer border border-stone-200/70 dark:border-stone-700/60"
                                     },
                                     onclick: {
                                         let k = k_str.clone();
@@ -190,7 +190,7 @@ pub fn DateRangeFilter(props: DateRangeFilterProps) -> Element {
                 if has_filter && !is_custom {
                     button {
                         r#type: "button",
-                        class: "px-2 py-0.5 rounded bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-300 font-medium text-[10px] whitespace-nowrap transition-colors cursor-pointer shrink-0",
+                        class: "px-2 py-0.5 rounded bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-300 font-medium text-[10px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer shrink-0",
                         onclick: move |_| {
                             props.onchange.call(DateRange::default());
                         },
@@ -203,10 +203,10 @@ pub fn DateRangeFilter(props: DateRangeFilterProps) -> Element {
             if is_custom {
                 div { class: "flex flex-wrap items-center gap-2 self-start bg-stone-50 dark:bg-stone-800/80 p-1.5 rounded-lg border border-stone-200/80 dark:border-stone-700/80 text-xs mt-0.5",
                     div { class: "flex items-center gap-1.5",
-                        span { class: "text-stone-500 dark:text-stone-400 font-medium text-[11px]", "From" }
+                        span { class: "text-stone-500 dark:text-stone-400 font-medium text-[11px] sm:text-xs", "From" }
                         input {
                             r#type: "date",
-                            class: "h-7 sm:h-6 px-1.5 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-200 text-sm sm:text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500",
+                            class: "h-8 sm:h-7 px-2 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-200 text-sm sm:text-xs focus:outline-none focus:ring-1 focus:ring-blue-500",
                             value: "{current_start}",
                             onchange: {
                                 let end_val = current_end.clone();
@@ -225,10 +225,10 @@ pub fn DateRangeFilter(props: DateRangeFilterProps) -> Element {
                     }
 
                     div { class: "flex items-center gap-1.5",
-                        span { class: "text-stone-500 dark:text-stone-400 font-medium text-[11px]", "To" }
+                        span { class: "text-stone-500 dark:text-stone-400 font-medium text-[11px] sm:text-xs", "To" }
                         input {
                             r#type: "date",
-                            class: "h-7 sm:h-6 px-1.5 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-200 text-sm sm:text-[11px] focus:outline-none focus:ring-1 focus:ring-blue-500",
+                            class: "h-8 sm:h-7 px-2 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-200 text-sm sm:text-xs focus:outline-none focus:ring-1 focus:ring-blue-500",
                             value: "{current_end}",
                             onchange: {
                                 let start_val = current_start.clone();
@@ -248,7 +248,7 @@ pub fn DateRangeFilter(props: DateRangeFilterProps) -> Element {
 
                     button {
                         r#type: "button",
-                        class: "px-2 py-0.5 rounded bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-300 font-medium text-[11px] transition-colors cursor-pointer",
+                        class: "px-2 py-0.5 rounded bg-stone-200 dark:bg-stone-700 hover:bg-stone-300 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-300 font-medium text-[11px] sm:text-xs transition-colors cursor-pointer",
                         onclick: move |_| {
                             props.onchange.call(DateRange::default());
                         },
