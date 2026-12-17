@@ -15,7 +15,7 @@ pub async fn get_daily_production(
 ) -> Result<Json<Vec<DailyProduction>>, (StatusCode, String)> {
     let records = sqlx::query_as::<_, DailyProduction>(
         r#"SELECT id, date, shed_name, total_trays, egg_count_good, egg_count_damaged, dirty_cat1, dirty_cat2, production_percentage, stock_in_trays, mortality_count, cull_count, feed_consumed_kg, flock_size, notes, user_id, created_at 
-           FROM daily_production WHERE user_id = $1 ORDER BY date DESC, created_at DESC"#,
+           FROM daily_production WHERE user_id = $1 ORDER BY date DESC, LOWER(shed_name) ASC, created_at DESC"#,
     )
     .bind(&user.user_id)
     .fetch_all(&pool)

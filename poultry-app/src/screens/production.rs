@@ -106,7 +106,8 @@ fn summarize_day(date: String, entries: &[DailyProduction]) -> DailySummary {
     }
 }
 
-/// Groups production records by date (descending) with a daily summary for each day.
+/// Groups production records by date (descending), sorting each day's entries by batch name,
+/// with a daily summary for each day.
 fn group_records_by_date(records: Vec<DailyProduction>) -> Vec<DailyLogGroup> {
     let mut grouped: Vec<(String, Vec<DailyProduction>)> = Vec::new();
     for rec in records {
@@ -119,7 +120,13 @@ fn group_records_by_date(records: Vec<DailyProduction>) -> Vec<DailyLogGroup> {
     grouped.sort_by(|a, b| b.0.cmp(&a.0));
     grouped
         .into_iter()
-        .map(|(date, entries)| {
+        .map(|(date, mut entries)| {
+            entries.sort_by(|a, b| {
+                a.shed_name
+                    .to_lowercase()
+                    .cmp(&b.shed_name.to_lowercase())
+                    .then_with(|| a.shed_name.cmp(&b.shed_name))
+            });
             let summary = summarize_day(date, &entries);
             DailyLogGroup { entries, summary }
         })
@@ -1569,5 +1576,33 @@ mod tests {
         assert_eq!(record_bad_eggs(&r), 105);
         assert_eq!(record_total_eggs(&r), 1605);
         assert_eq!(calc_yield_str(record_total_eggs(&r) as f64, 1995.0), "80.5");
+    }
+
+    #[test]
+    fn test_group_records_by_date_sorts_entries_by_batch() {
+        let records = vec![
+            make_record("1", "2026-12-12", "Batch C", 1000, 0, 10.0, 80.0),
+            make_record("2", "2026-12-11", "Batch D", 1000, 0, 10.0, 80.0),
+            make_record("3", "2026-12-12", "batch a", 1000, 0, 10.0, 80.0),
+            make_record("4", "2026-12-12", "Batch B", 1000, 0, 10.0, 80.0),
+            make_record("5", "2026-12-11", "Batch A", 1000, 0, 10.0, 80.0),
+        ];
+
+        let groups = group_records_by_date(records);
+        assert_eq!(groups.len(), 2);
+
+        let dec12_batches: Vec<&str> = groups[0]
+            .entries
+            .iter()
+            .map(|r| r.shed_name.as_str())
+            .collect();
+        assert_eq!(dec12_batches, vec!["batch a", "Batch B", "Batch C"]);
+
+        let dec11_batches: Vec<&str> = groups[1]
+            .entries
+            .iter()
+            .map(|r| r.shed_name.as_str())
+            .collect();
+        assert_eq!(dec11_batches, vec!["Batch A", "Batch D"]);
     }
 }
