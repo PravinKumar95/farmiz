@@ -869,31 +869,32 @@ pub fn Production() -> Element {
                                                         rsx! {
                                                             tr {
                                                                 key: "summary-{summary.date}",
-                                                                class: "bg-amber-50/70 dark:bg-stone-800/80 font-semibold border-t border-b border-amber-200/80 dark:border-stone-700 text-stone-900 dark:text-stone-100",
-                                                                td { class: "px-4 py-2.5 whitespace-nowrap", "{summary.date}" }
-                                                                td { class: "px-4 py-2.5 whitespace-nowrap text-amber-800 dark:text-amber-300",
+                                                                class: "bg-blue-100 dark:bg-blue-950 font-semibold border-t border-b border-blue-200 dark:border-blue-800 text-stone-900 dark:text-stone-100",
+                                                                td { class: "px-4 py-2.5 whitespace-nowrap border-l-4 border-l-blue-500 dark:border-l-blue-400 text-blue-900 dark:text-blue-200", "{summary.date}" }
+                                                                td { class: "px-4 py-2.5 whitespace-nowrap text-blue-900 dark:text-blue-200",
                                                                     "Daily Summary ({summary.entry_count} entries)"
                                                                 }
-                                                                td { class: "px-4 py-2.5 text-right text-amber-700 dark:text-amber-300", "{summary.good_trays:.1}" }
-                                                                td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
+                                                                td { class: "px-4 py-2.5 text-right text-amber-800 dark:text-amber-200", "{summary.good_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right text-emerald-800 dark:text-emerald-300 whitespace-nowrap",
                                                                     div { "{summary.total_eggs}" }
                                                                     if summary.bad_eggs > 0 {
-                                                                        span { class: "text-[10px] sm:text-xs text-stone-500 dark:text-stone-400 font-normal block", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
+                                                                        span { class: "text-[10px] sm:text-xs text-stone-700 dark:text-blue-200 font-normal block", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-red-700 dark:text-red-300", "{summary.damaged_trays:.1}" }
-                                                                td { class: "px-4 py-2.5 text-center text-amber-700 dark:text-amber-300", "{summary.dirty_cat1:.1} | {summary.dirty_cat2:.1}" }
-                                                                td { class: "px-4 py-2.5 text-right text-emerald-700 dark:text-emerald-300 whitespace-nowrap",
+                                                                td { class: "px-4 py-2.5 text-center text-amber-800 dark:text-amber-200", "{summary.dirty_cat1:.1} | {summary.dirty_cat2:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right whitespace-nowrap",
                                                                     if summary.avg_yield > 0.0 {
-                                                                        div { "{summary.avg_yield:.1}%" }
-                                                                        span { class: "text-[10px] sm:text-xs text-stone-500 dark:text-stone-400 font-normal block", "avg" }
+                                                                        span { class: "inline-flex items-center px-2 py-0.5 rounded-full text-xs sm:text-sm font-bold bg-emerald-600 text-white shadow-xs",
+                                                                            "{summary.avg_yield:.1}% avg"
+                                                                        }
                                                                     } else {
-                                                                        "-"
+                                                                        span { class: "text-stone-700 dark:text-blue-200", "-" }
                                                                     }
                                                                 }
-                                                                td { class: "px-4 py-2.5 text-right text-blue-700 dark:text-blue-300 whitespace-nowrap", "{summary.stock_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right text-blue-900 dark:text-blue-200 whitespace-nowrap", "{summary.stock_trays:.1}" }
                                                                 td { class: "px-4 py-2.5 text-right whitespace-nowrap",
-                                                                    span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] sm:text-xs font-medium bg-stone-200/70 dark:bg-stone-700 text-stone-600 dark:text-stone-300",
+                                                                    span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold bg-blue-600 dark:bg-blue-600 text-white shadow-xs",
                                                                         "Daily Total"
                                                                     }
                                                                 }
@@ -1001,22 +1002,22 @@ pub fn Production() -> Element {
                                         {
                                             let summary = &group.summary;
                                             rsx! {
-                                                Card { key: "summary-{summary.date}", class: "border-l-4 border-l-blue-500 dark:border-l-blue-400 bg-amber-50/40 dark:bg-stone-800/70",
-                                                    div { class: "p-4 sm:p-5 flex flex-col gap-3",
+                                                Card { key: "summary-{summary.date}", class: "border-l-4 border-l-blue-500 dark:border-l-blue-400 border-blue-200 dark:border-blue-800",
+                                                    div { class: "p-4 sm:p-5 flex flex-col gap-3 bg-blue-100 dark:bg-blue-950",
                                                         div { class: "flex justify-between items-center",
                                                             div { class: "flex items-center gap-2",
-                                                                span { class: "text-sm font-semibold text-stone-900 dark:text-stone-100", "📊 {summary.date}" }
-                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800",
+                                                                span { class: "text-sm font-semibold text-blue-900 dark:text-blue-200", "📊 {summary.date}" }
+                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-600 dark:bg-blue-600 text-white shadow-xs",
                                                                     "Daily Summary ({summary.entry_count} entries)"
                                                                 }
                                                             }
                                                             if summary.avg_yield > 0.0 {
-                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800",
+                                                                span { class: "px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-xs",
                                                                     "Avg Yield: {summary.avg_yield:.1}%"
                                                                 }
                                                             }
                                                         }
-                                                        div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-white/70 dark:bg-stone-900/50 rounded-lg p-3 border border-amber-200/60 dark:border-stone-700/60 text-xs",
+                                                        div { class: "grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-2 bg-white dark:bg-stone-900 rounded-lg p-3 border border-blue-200 dark:border-blue-800 text-xs",
                                                             div {
                                                                 p { class: "text-stone-500 dark:text-stone-400 font-medium", "Good Trays" }
                                                                 p { class: "text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{summary.good_trays:.1}" }
