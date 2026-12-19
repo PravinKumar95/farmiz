@@ -6,7 +6,9 @@ use axum::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::api::models::{CreateDailyProduction, DailyProduction};
+use crate::api::models::{
+    CreateDailyProduction, DailyDirtyStock, DailyProduction, UpsertDailyDirtyStock,
+};
 use crate::auth::AuthenticatedUser;
 
 pub async fn get_daily_production(
@@ -104,4 +106,55 @@ pub async fn delete_daily_production(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn get_daily_dirty_stock(
+    user: AuthenticatedUser,
+    State(pool): State<PgPool>,
+) -> Result<Json<Vec<DailyDirtyStock>>, (StatusCode, String)> {
+    let records = sqlx::query_as::<_, DailyDirtyStock>(
+        r#"SELECT date, dirty_stock_trays, updated_at
+           FROM daily_dirty_stock
+           WHERE user_id = $1
+           ORDER BY date DESC"#,
+    )
+    .bind(&user.user_id)
+    .fetch_all(&pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(records))
+}
+
+pub async fn upsert_daily_dirty_stock(
+    Path(date): Path<String>,
+    user: AuthenticatedUser,
+    State(pool): State<PgPool>,
+    Json(payload): Json<UpsertDailyDirtyStock>,
+) -> Result<Json<DailyDirtyStock>, (StatusCode, String)> {
+    let trimmed_date = date.trim();
+    if trimmed_date.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Date is required".to_string()));
+    }
+    if !payload.dirty_stock_trays.is_finite() || payload.dirty_stock_trays < 0.0 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Dirty stock trays must be a non-negative number".to_string(),
+        ));
+    }
+
+    let record = sqlx::query_as::<_, DailyDirtyStock>(
+        r#"INSERT INTO daily_dirty_stock (user_id, date, dirty_stock_trays, updated_at)
+           VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+           ON CONFLICT (user_id, date)
+           DO UPDATE SET dirty_stock_trays = EXCLUDED.dirty_stock_trays, updated_at = CURRENT_TIMESTAMP
+           RETURNING date, dirty_stock_trays, updated_at"#,
+    )
+    .bind(&user.user_id)
+    .bind(trimmed_date)
+    .bind(payload.dirty_stock_trays)
+    .fetch_one(&pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(record))
 }

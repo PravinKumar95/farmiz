@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use dioxus_sdk::storage::{use_storage, LocalStorage};
 use crate::models::{
-    BrokenEggSale, DailyProduction, EggSale, Employee, FeedBatch, LaborRecord, MaterialPurchase, Party,
+    BrokenEggSale, DailyDirtyStock, DailyProduction, EggSale, Employee, FeedBatch, LaborRecord,
+    MaterialPurchase, Party,
 };
 
 pub const BACKEND_URL: &str = match option_env!("BACKEND_URL") {
@@ -423,6 +424,16 @@ pub fn use_daily_production() -> Resource<Result<Vec<DailyProduction>, String>> 
         let auth = auth;
         async move {
             auth.get::<Vec<DailyProduction>>("/api/production").await
+        }
+    })
+}
+
+pub fn use_daily_dirty_stock() -> Resource<Result<Vec<DailyDirtyStock>, String>> {
+    let auth = use_auth();
+    use_resource(move || {
+        let auth = auth;
+        async move {
+            auth.get::<Vec<DailyDirtyStock>>("/api/production/dirty-stock").await
         }
     })
 }

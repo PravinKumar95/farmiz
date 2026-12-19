@@ -12,7 +12,7 @@ use crate::components::label::Label;
 use crate::components::date_range_filter::{DateRange, DateRangeFilter};
 use crate::components::layout_toggle::{LayoutToggle, ViewLayout};
 use crate::components::sheet::{Sheet, SheetFooter, SheetHeader, SheetTitle};
-use crate::models::DailyProduction;
+use crate::models::{DailyProduction, UpsertDailyDirtyStock};
 use crate::services::*;
 
 /// Returns bad (broken + dirty) trays for a saved record.
@@ -253,11 +253,40 @@ fn calc_yield_str(eggs: f64, active_birds: f64) -> String {
     }
 }
 
+/// Parses a custom daily dirty stock tray input (empty string -> 0.0).
+fn parse_dirty_stock_input(raw: &str) -> Result<f64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(0.0);
+    }
+    let val = trimmed
+        .parse::<f64>()
+        .map_err(|_| "Enter a valid number for Dirty Stock.".to_string())?;
+    if !val.is_finite() || val < 0.0 {
+        return Err("Dirty Stock cannot be negative.".to_string());
+    }
+    Ok(val)
+}
+
+/// Formats a saved dirty stock tray value for inline display inside the numeric input.
+fn format_dirty_stock_value(val: f64) -> String {
+    if (val.fract()).abs() < 0.001 {
+        format!("{:.0}", val)
+    } else {
+        format!("{:.1}", val)
+    }
+}
+
 #[component]
 pub fn Production() -> Element {
     let mut logs = use_daily_production();
+    let mut dirty_stock_res = use_daily_dirty_stock();
     let api = use_auth();
     let toast_api = use_toast();
+
+    // Custom daily dirty stock drafts (keyed by date) & active saving date
+    let mut dirty_stock_drafts = use_signal(std::collections::HashMap::<String, String>::new);
+    let mut saving_dirty_stock_date = use_signal(|| Option::<String>::None);
 
     // UI state
     let mut view_layout = use_signal(ViewLayout::default);
@@ -655,6 +684,50 @@ pub fn Production() -> Element {
     };
 
     let records_list = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
+    let dirty_stock_saved: std::collections::HashMap<String, f64> = dirty_stock_res
+        .cloned()
+        .and_then(|r| r.ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|d| (d.date, d.dirty_stock_trays))
+        .collect();
+    let save_dirty_stock = Callback::new(move |(date, raw): (String, String)| {
+        if saving_dirty_stock_date().is_some() {
+            return;
+        }
+        let val = match parse_dirty_stock_input(&raw) {
+            Ok(v) => v,
+            Err(msg) => {
+                toast_api.error(tr("error"), ToastOptions::new().description(msg));
+                return;
+            }
+        };
+        saving_dirty_stock_date.set(Some(date.clone()));
+        let payload = UpsertDailyDirtyStock {
+            dirty_stock_trays: val,
+        };
+        spawn(async move {
+            let res = api
+                .put(&format!("/api/production/dirty-stock/{}", date), &payload)
+                .await;
+            saving_dirty_stock_date.set(None);
+            match res {
+                Ok(_) => {
+                    let mut drafts = dirty_stock_drafts();
+                    drafts.remove(&date);
+                    dirty_stock_drafts.set(drafts);
+                    dirty_stock_res.restart();
+                    toast_api.success(
+                        tr("success"),
+                        ToastOptions::new().description(format!("Dirty stock saved for {}.", date)),
+                    );
+                }
+                Err(e) => {
+                    toast_api.error(tr("error"), ToastOptions::new().description(e));
+                }
+            }
+        });
+    });
     let q = search_query().trim().to_lowercase();
     
     // Dynamically derive complete list of active batches (from custom list + database records)
@@ -809,6 +882,7 @@ pub fn Production() -> Element {
                                                 th { class: "px-4 py-3 text-center", "Dirty (Regular | Large)" }
                                                 th { class: "px-4 py-3 text-right", "Yield %" }
                                                 th { class: "px-4 py-3 text-right", "Stock (Trays)" }
+                                                th { class: "px-4 py-3 text-right", "Dirty Stock (Trays)" }
                                                 th { class: "px-4 py-3 text-right", "Actions" }
                                             }
                                         }
@@ -843,6 +917,7 @@ pub fn Production() -> Element {
                                                                 td { class: "px-4 py-3 text-right font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap",
                                                                     "{item.stock_in_trays:.1}"
                                                                 }
+                                                                td { class: "px-4 py-3 text-right text-stone-400 whitespace-nowrap", "-" }
                                                                 td { class: "px-4 py-3 text-right whitespace-nowrap",
                                                                     div { class: "flex items-center justify-end gap-2",
                                                                         Button {
@@ -893,6 +968,57 @@ pub fn Production() -> Element {
                                                                     }
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-blue-900 dark:text-blue-200 whitespace-nowrap", "{summary.stock_trays:.1}" }
+                                                                td { class: "px-4 py-2.5 text-right whitespace-nowrap",
+                                                                    {
+                                                                        let date_key = summary.date.clone();
+                                                                        let saved_val = dirty_stock_saved.get(&date_key).copied();
+                                                                        let saved_str = saved_val.map(format_dirty_stock_value).unwrap_or_default();
+                                                                        let draft_opt = dirty_stock_drafts().get(&date_key).cloned();
+                                                                        let is_dirty = draft_opt.as_ref().map_or(false, |d| d != &saved_str);
+                                                                        let display_val = draft_opt.unwrap_or_else(|| saved_str.clone());
+                                                                        let is_saving = saving_dirty_stock_date().as_deref() == Some(date_key.as_str());
+                                                                        let d_input = date_key.clone();
+                                                                        let d_enter = date_key.clone();
+                                                                        let d_save = date_key.clone();
+                                                                        let v_enter = display_val.clone();
+                                                                        let v_save = display_val.clone();
+                                                                        rsx! {
+                                                                            div { class: "inline-flex items-center justify-end gap-1.5",
+                                                                                input {
+                                                                                    r#type: "number",
+                                                                                    step: "0.5",
+                                                                                    min: "0",
+                                                                                    placeholder: "0",
+                                                                                    style: "width: 5.5rem;",
+                                                                                    disabled: is_saving,
+                                                                                    class: "h-8 px-2 text-right text-sm rounded border border-blue-200 dark:border-blue-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50",
+                                                                                    value: "{display_val}",
+                                                                                    oninput: move |e: Event<FormData>| {
+                                                                                        let mut drafts = dirty_stock_drafts();
+                                                                                        drafts.insert(d_input.clone(), e.value());
+                                                                                        dirty_stock_drafts.set(drafts);
+                                                                                    },
+                                                                                    onkeydown: move |e: Event<KeyboardData>| {
+                                                                                        if e.key() == Key::Enter {
+                                                                                            save_dirty_stock.call((d_enter.clone(), v_enter.clone()));
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                if is_dirty || is_saving {
+                                                                                    button {
+                                                                                        r#type: "button",
+                                                                                        disabled: is_saving,
+                                                                                        class: "h-8 px-2 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50",
+                                                                                        onclick: move |_| {
+                                                                                            save_dirty_stock.call((d_save.clone(), v_save.clone()));
+                                                                                        },
+                                                                                        if is_saving { "..." } else { "Save" }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
                                                                 td { class: "px-4 py-2.5 text-right whitespace-nowrap",
                                                                     span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold bg-blue-600 dark:bg-blue-600 text-white shadow-xs",
                                                                         "Daily Total"
@@ -1050,6 +1176,58 @@ pub fn Production() -> Element {
                                                             div {
                                                                 p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Mortality" }
                                                                 p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{summary.mortality}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Dirty Stock (Trays)" }
+                                                                {
+                                                                    let date_key = summary.date.clone();
+                                                                    let saved_val = dirty_stock_saved.get(&date_key).copied();
+                                                                    let saved_str = saved_val.map(format_dirty_stock_value).unwrap_or_default();
+                                                                    let draft_opt = dirty_stock_drafts().get(&date_key).cloned();
+                                                                    let is_dirty = draft_opt.as_ref().map_or(false, |d| d != &saved_str);
+                                                                    let display_val = draft_opt.unwrap_or_else(|| saved_str.clone());
+                                                                    let is_saving = saving_dirty_stock_date().as_deref() == Some(date_key.as_str());
+                                                                    let d_input = date_key.clone();
+                                                                    let d_enter = date_key.clone();
+                                                                    let d_save = date_key.clone();
+                                                                    let v_enter = display_val.clone();
+                                                                    let v_save = display_val.clone();
+                                                                    rsx! {
+                                                                        div { class: "flex items-center gap-1.5 mt-1",
+                                                                            input {
+                                                                                r#type: "number",
+                                                                                step: "0.5",
+                                                                                min: "0",
+                                                                                placeholder: "0",
+                                                                                style: "width: 5.5rem;",
+                                                                                disabled: is_saving,
+                                                                                class: "h-8 px-2 text-right text-sm rounded border border-blue-200 dark:border-blue-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50",
+                                                                                value: "{display_val}",
+                                                                                oninput: move |e: Event<FormData>| {
+                                                                                    let mut drafts = dirty_stock_drafts();
+                                                                                    drafts.insert(d_input.clone(), e.value());
+                                                                                    dirty_stock_drafts.set(drafts);
+                                                                                },
+                                                                                onkeydown: move |e: Event<KeyboardData>| {
+                                                                                    if e.key() == Key::Enter {
+                                                                                        save_dirty_stock.call((d_enter.clone(), v_enter.clone()));
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            if is_dirty || is_saving {
+                                                                                button {
+                                                                                    r#type: "button",
+                                                                                    disabled: is_saving,
+                                                                                    class: "h-8 px-2 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50",
+                                                                                    onclick: move |_| {
+                                                                                        save_dirty_stock.call((d_save.clone(), v_save.clone()));
+                                                                                    },
+                                                                                    if is_saving { "..." } else { "Save" }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
                                                             }
                                                             div {
                                                                 p { class: "text-stone-500 dark:text-stone-400 font-medium", "Type" }
@@ -1605,5 +1783,18 @@ mod tests {
             .map(|r| r.shed_name.as_str())
             .collect();
         assert_eq!(dec11_batches, vec!["Batch A", "Batch D"]);
+    }
+
+    #[test]
+    fn test_parse_and_format_dirty_stock_input() {
+        assert_eq!(parse_dirty_stock_input(""), Ok(0.0));
+        assert_eq!(parse_dirty_stock_input("   "), Ok(0.0));
+        assert_eq!(parse_dirty_stock_input("12.5"), Ok(12.5));
+        assert_eq!(parse_dirty_stock_input("0"), Ok(0.0));
+        assert!(parse_dirty_stock_input("-1").is_err());
+        assert!(parse_dirty_stock_input("abc").is_err());
+        assert!(parse_dirty_stock_input("NaN").is_err());
+        assert_eq!(format_dirty_stock_value(12.0), "12");
+        assert_eq!(format_dirty_stock_value(12.5), "12.5");
     }
 }

@@ -241,3 +241,15 @@ pub struct CreateDailyProduction {
     pub flock_size: i32,
     pub notes: Option<String>,
 }
+
+#[derive(Serialize, Deserialize, FromRow, Clone)]
+pub struct DailyDirtyStock {
+    pub date: String,
+    pub dirty_stock_trays: f64,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct UpsertDailyDirtyStock {
+    pub dirty_stock_trays: f64,
+}
