@@ -52,10 +52,6 @@ jobs:
         working-directory: ./poultry-app
         run: npx playwright install --with-deps chromium
 
-      - name: Build Tailwind CSS
-        working-directory: ./poultry-app
-        run: npx @tailwindcss/cli -i input.css -o assets/tailwind.css
-
       - name: Build Dioxus App (Pre-cache WASM binary)
         working-directory: ./poultry-app
         env:

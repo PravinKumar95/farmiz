@@ -12,52 +12,37 @@ project/
 
 ### Automatic Tailwind (Dioxus 0.7+)
 
-As of Dioxus 0.7, there no longer is a need to manually install tailwind. Simply `dx serve` and you're good to go!
-
-Automatic tailwind is supported by checking for a file called `tailwind.css` in your app's manifest directory (next to Cargo.toml). To customize the file, use the dioxus.toml:
+Dioxus builds Tailwind CSS automatically using its built-in Tailwind compiler—no Node.js or npm is needed for development or builds. Paths are configured in `Dioxus.toml`:
 
 ```toml
 [application]
-tailwind_input = "my.css"
-tailwind_output = "assets/out.css" # also customize the location of the out file!
+tailwind_input = "input.css"
+tailwind_output = "assets/tailwind.css"
 ```
 
-### Tailwind Manual Install
+### Quick Start
 
-To use tailwind plugins or manually customize tailwind, you can can install the Tailwind CLI and use it directly.
+Run `dx serve` directly (or use the helper scripts):
 
-### Tailwind
-1. Install npm: https://docs.npmjs.com/downloading-and-installing-node-js-and-npm
-2. Install the Tailwind CSS CLI: https://tailwindcss.com/docs/installation/tailwind-cli
-3. Run the following command in the root of the project to start the Tailwind CSS compiler:
-
-```bash
-npx @tailwindcss/cli -i ./input.css -o ./assets/tailwind.css --watch
+```powershell
+.\start.ps1
 ```
-
-### Quick Start (Tailwind Watch + Dioxus Serve)
-
-Run the start script to launch Tailwind CSS compiler in watch mode and start `dx serve`:
 
 ```cmd
 .\start.cmd
 ```
 
-Or for PowerShell:
-```powershell
-.\start.ps1
-```
-
-### Serving Your App Directly
-
-Run the following command in the root of your project to start developing with the default platform:
-
-```bash
-dx serve
-```
-
 To run for a different platform, use the `--platform platform` flag. E.g.
 ```bash
 dx serve --platform desktop
+```
+
+### End-to-End Tests (Playwright)
+
+Node.js/npm is only required to run the Playwright E2E test suite:
+
+```bash
+npm ci
+npm run test:e2e
 ```
 
