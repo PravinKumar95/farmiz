@@ -7,7 +7,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::models::{
-    CreateDailyProduction, DailyDirtyStock, DailyProduction, UpsertDailyDirtyStock,
+    CreateDailyProduction, DailyDirtyStock, DailyProduction, DailySummaryTotals,
+    UpsertDailyDirtyStock, UpsertDailySummaryTotals,
 };
 use crate::auth::AuthenticatedUser;
 
@@ -152,6 +153,72 @@ pub async fn upsert_daily_dirty_stock(
     .bind(&user.user_id)
     .bind(trimmed_date)
     .bind(payload.dirty_stock_trays)
+    .fetch_one(&pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(record))
+}
+
+fn validate_non_negative_tray(value: f64, field_name: &str) -> Result<(), (StatusCode, String)> {
+    if !value.is_finite() || value < 0.0 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("{field_name} must be a non-negative number"),
+        ));
+    }
+    Ok(())
+}
+
+pub async fn get_daily_summary_totals(
+    user: AuthenticatedUser,
+    State(pool): State<PgPool>,
+) -> Result<Json<Vec<DailySummaryTotals>>, (StatusCode, String)> {
+    let records = sqlx::query_as::<_, DailySummaryTotals>(
+        r#"SELECT date, total_broken_trays, total_dirty_reg_trays, total_dirty_large_trays, updated_at
+           FROM daily_summary_totals
+           WHERE user_id = $1
+           ORDER BY date DESC"#,
+    )
+    .bind(&user.user_id)
+    .fetch_all(&pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(records))
+}
+
+pub async fn upsert_daily_summary_totals(
+    Path(date): Path<String>,
+    user: AuthenticatedUser,
+    State(pool): State<PgPool>,
+    Json(payload): Json<UpsertDailySummaryTotals>,
+) -> Result<Json<DailySummaryTotals>, (StatusCode, String)> {
+    let trimmed_date = date.trim();
+    if trimmed_date.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Date is required".to_string()));
+    }
+    validate_non_negative_tray(payload.total_broken_trays, "Total Broken Tray")?;
+    validate_non_negative_tray(payload.total_dirty_reg_trays, "Total Dirty Reg Trays")?;
+    validate_non_negative_tray(payload.total_dirty_large_trays, "Total Dirty Large Trays")?;
+
+    let record = sqlx::query_as::<_, DailySummaryTotals>(
+        r#"INSERT INTO daily_summary_totals (
+               user_id, date, total_broken_trays, total_dirty_reg_trays, total_dirty_large_trays, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+           ON CONFLICT (user_id, date)
+           DO UPDATE SET
+               total_broken_trays = EXCLUDED.total_broken_trays,
+               total_dirty_reg_trays = EXCLUDED.total_dirty_reg_trays,
+               total_dirty_large_trays = EXCLUDED.total_dirty_large_trays,
+               updated_at = CURRENT_TIMESTAMP
+           RETURNING date, total_broken_trays, total_dirty_reg_trays, total_dirty_large_trays, updated_at"#,
+    )
+    .bind(&user.user_id)
+    .bind(trimmed_date)
+    .bind(payload.total_broken_trays)
+    .bind(payload.total_dirty_reg_trays)
+    .bind(payload.total_dirty_large_trays)
     .fetch_one(&pool)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

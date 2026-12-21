@@ -253,3 +253,19 @@ pub struct DailyDirtyStock {
 pub struct UpsertDailyDirtyStock {
     pub dirty_stock_trays: f64,
 }
+
+#[derive(Serialize, Deserialize, FromRow, Clone)]
+pub struct DailySummaryTotals {
+    pub date: String,
+    pub total_broken_trays: f64,
+    pub total_dirty_reg_trays: f64,
+    pub total_dirty_large_trays: f64,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct UpsertDailySummaryTotals {
+    pub total_broken_trays: f64,
+    pub total_dirty_reg_trays: f64,
+    pub total_dirty_large_trays: f64,
+}

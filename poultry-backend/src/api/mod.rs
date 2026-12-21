@@ -92,6 +92,14 @@ pub fn routes() -> Router<PgPool> {
             put(production::upsert_daily_dirty_stock),
         )
         .route(
+            "/production/summary",
+            get(production::get_daily_summary_totals),
+        )
+        .route(
+            "/production/summary/{date}",
+            put(production::upsert_daily_summary_totals),
+        )
+        .route(
             "/production/{id}",
             put(production::update_daily_production).delete(production::delete_daily_production),
         )

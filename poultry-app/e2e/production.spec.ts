@@ -67,7 +67,14 @@ function createMockJwt(): string {
  */
 async function setupMockRoutes(
   page: Page,
-  records: Array<typeof mockProductionRecords[0]> = [...mockProductionRecords]
+  records: Array<typeof mockProductionRecords[0]> = [...mockProductionRecords],
+  summaryTotals: Array<{
+    date: string;
+    total_broken_trays: number;
+    total_dirty_reg_trays: number;
+    total_dirty_large_trays: number;
+    updated_at?: string;
+  }> = []
 ) {
   // Mock Sign-In endpoint
   await page.route(/\/api\/auth\/signin/, async (route) => {
@@ -139,6 +146,44 @@ async function setupMockRoutes(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ message: 'Deleted successfully' }),
+      });
+    } else {
+      await route.continue();
+    }
+  });
+
+  // Mock Daily Summary totals endpoints (registered after /api/production so Playwright matches this first)
+  await page.route(/\/api\/production\/summary(\/.*)?/, async (route) => {
+    const method = route.request().method();
+    const url = route.request().url();
+
+    if (method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(summaryTotals),
+      });
+    } else if (method === 'PUT') {
+      const data = route.request().postDataJSON();
+      const dateMatch = url.match(/\/api\/production\/summary\/([^/?#]+)$/);
+      const date = dateMatch ? decodeURIComponent(dateMatch[1]) : '';
+      const updated = {
+        date,
+        total_broken_trays: data.total_broken_trays,
+        total_dirty_reg_trays: data.total_dirty_reg_trays,
+        total_dirty_large_trays: data.total_dirty_large_trays,
+        updated_at: new Date().toISOString(),
+      };
+      const idx = summaryTotals.findIndex((s) => s.date === date);
+      if (idx !== -1) {
+        summaryTotals[idx] = updated;
+      } else {
+        summaryTotals.unshift(updated);
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(updated),
       });
     } else {
       await route.continue();
@@ -217,6 +262,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(table.getByRole('columnheader', { name: /Dirty/i })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Yield %' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Stock (Trays)' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Dirty Stock (Trays)' })).toHaveCount(0);
     await expect(table.getByRole('columnheader', { name: 'Actions' })).toBeVisible();
 
     // Verify Row 1 content (Batch A): 50.0 good trays (1500) + 3.5 bad trays (105) = 1605 total eggs
@@ -480,7 +526,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(shedSelect.locator('option', { hasText: 'Batch X' })).toBeAttached();
   });
 
-  test('should show non-editable daily summary row and card when a date has multiple entries', async ({ page }) => {
+  test('should allow editing daily summary totals via dialog and persist them in summary row and card', async ({ page }) => {
     const sameDayRecords = [
       { ...mockProductionRecords[0], id: 'day-1', date: '2026-10-22', shed_name: 'Batch A', total_trays: 50.0, egg_count_good: 1395, egg_count_damaged: 2.0, dirty_cat1: 1.0, dirty_cat2: 0.5, production_percentage: 75.0, stock_in_trays: 120.0, mortality_count: 5 },
       { ...mockProductionRecords[1], id: 'day-2', date: '2026-10-22', shed_name: 'Batch B', total_trays: 40.0, egg_count_good: 1155, egg_count_damaged: 1.0, dirty_cat1: 0.5, dirty_cat2: 0.0, production_percentage: 85.0, stock_in_trays: 80.0, mortality_count: 2 },
@@ -488,7 +534,10 @@ test.describe('Production Log Screen E2E Tests', () => {
     await setupMockRoutes(page, sameDayRecords);
     await signInAndNavigateToProduction(page);
 
-    // Table view: 2 entry rows + 1 non-editable summary row (sum of all, average yield)
+    // Verify Dirty Stock column is removed
+    await expect(page.locator('table').getByRole('columnheader', { name: 'Dirty Stock (Trays)' })).toHaveCount(0);
+
+    // Table view: 2 entry rows + 1 editable summary row (Edit button, no Delete button)
     const rows = page.locator('table tbody tr');
     await expect(rows).toHaveCount(3);
     const summaryRow = rows.nth(2);
@@ -501,13 +550,52 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(summaryRow).toContainText('80.0%');
     await expect(summaryRow).toContainText('200.0');
     await expect(summaryRow).toContainText('Daily Total');
-    await expect(summaryRow.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+    await expect(summaryRow.getByRole('button', { name: 'Edit' })).toHaveCount(1);
     await expect(summaryRow.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 
-    // Cards view: non-editable Daily Summary card
+    // Open Edit Daily Summary dialog
+    await summaryRow.getByRole('button', { name: 'Edit' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Edit Daily Summary' })).toBeVisible();
+    await expect(dialog).toContainText('Existing Summary (Read-only)');
+    await expect(dialog).toContainText('2700');
+    await expect(dialog).toContainText('80.0%');
+
+    // Only the 3 new fields should be editable inputs inside the dialog
+    await expect(dialog.locator('input')).toHaveCount(3);
+    const brokenInput = dialog.locator('#summary-broken-trays');
+    const dirtyRegInput = dialog.locator('#summary-dirty-reg-trays');
+    const dirtyLargeInput = dialog.locator('#summary-dirty-large-trays');
+
+    // Cancel closes without saving
+    await brokenInput.fill('99');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(summaryRow).toContainText('Total Broken Tray: -');
+
+    // Re-open, fill all 3 new fields, and save
+    await summaryRow.getByRole('button', { name: 'Edit' }).click();
+    await expect(brokenInput).toHaveValue('');
+    await brokenInput.fill('12.5');
+    await dirtyRegInput.fill('4');
+    await dirtyLargeInput.fill('2.5');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+
+    await expect(dialog).not.toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Daily summary updated for 2026-10-22.')).toBeVisible({ timeout: 10000 });
+    await expect(summaryRow).toContainText('Total Broken Tray: 12.5');
+    await expect(summaryRow).toContainText('Total Dirty Reg Trays: 4');
+    await expect(summaryRow).toContainText('Total Dirty Large Trays: 2.5');
+
+    // Cards view: shows the saved daily summary totals and Edit button
     await page.locator('button[title="Cards Layout"]').click();
     await expect(page.getByText('Daily Summary (2 entries)')).toBeVisible();
     await expect(page.getByText('Avg Yield: 80.0%')).toBeVisible();
+    await expect(page.getByText('Total Broken Tray')).toBeVisible();
+    await expect(page.getByText('Total Dirty Reg Trays')).toBeVisible();
+    await expect(page.getByText('Total Dirty Large Trays')).toBeVisible();
+    await expect(page.getByText('12.5')).toBeVisible();
+    await expect(page.getByText('2.5')).toBeVisible();
   });
 
   /**

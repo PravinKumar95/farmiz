@@ -12,7 +12,7 @@ use crate::components::label::Label;
 use crate::components::date_range_filter::{DateRange, DateRangeFilter};
 use crate::components::layout_toggle::{LayoutToggle, ViewLayout};
 use crate::components::sheet::{Sheet, SheetFooter, SheetHeader, SheetTitle};
-use crate::models::{DailyProduction, UpsertDailyDirtyStock};
+use crate::models::{DailyProduction, DailySummaryTotals, UpsertDailySummaryTotals};
 use crate::services::*;
 
 /// Returns bad (broken + dirty) trays for a saved record.
@@ -253,23 +253,23 @@ fn calc_yield_str(eggs: f64, active_birds: f64) -> String {
     }
 }
 
-/// Parses a custom daily dirty stock tray input (empty string -> 0.0).
-fn parse_dirty_stock_input(raw: &str) -> Result<f64, String> {
+/// Parses a custom daily summary tray input (empty string -> 0.0).
+fn parse_summary_tray_input(raw: &str, field_label: &str) -> Result<f64, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(0.0);
     }
     let val = trimmed
         .parse::<f64>()
-        .map_err(|_| "Enter a valid number for Dirty Stock.".to_string())?;
+        .map_err(|_| format!("Enter a valid number for {field_label}."))?;
     if !val.is_finite() || val < 0.0 {
-        return Err("Dirty Stock cannot be negative.".to_string());
+        return Err(format!("{field_label} cannot be negative."));
     }
     Ok(val)
 }
 
-/// Formats a saved dirty stock tray value for inline display inside the numeric input.
-fn format_dirty_stock_value(val: f64) -> String {
+/// Formats a saved daily summary tray value cleanly without trailing float noise.
+fn format_summary_tray_value(val: f64) -> String {
     if (val.fract()).abs() < 0.001 {
         format!("{:.0}", val)
     } else {
@@ -280,13 +280,17 @@ fn format_dirty_stock_value(val: f64) -> String {
 #[component]
 pub fn Production() -> Element {
     let mut logs = use_daily_production();
-    let mut dirty_stock_res = use_daily_dirty_stock();
+    let mut daily_summary_res = use_daily_summary_totals();
     let api = use_auth();
     let toast_api = use_toast();
 
-    // Custom daily dirty stock drafts (keyed by date) & active saving date
-    let mut dirty_stock_drafts = use_signal(std::collections::HashMap::<String, String>::new);
-    let mut saving_dirty_stock_date = use_signal(|| Option::<String>::None);
+    // Daily Summary edit dialog state (3 custom editable tray totals persisted in DB)
+    let mut editing_summary = use_signal(|| Option::<DailySummary>::None);
+    let mut summary_broken_input = use_signal(String::new);
+    let mut summary_dirty_reg_input = use_signal(String::new);
+    let mut summary_dirty_large_input = use_signal(String::new);
+    let mut summary_form_error = use_signal(String::new);
+    let mut is_saving_summary = use_signal(|| false);
 
     // UI state
     let mut view_layout = use_signal(ViewLayout::default);
@@ -684,50 +688,90 @@ pub fn Production() -> Element {
     };
 
     let records_list = logs.cloned().and_then(|r| r.ok()).unwrap_or_default();
-    let dirty_stock_saved: std::collections::HashMap<String, f64> = dirty_stock_res
+    let daily_summary_saved: std::collections::HashMap<String, DailySummaryTotals> = daily_summary_res
         .cloned()
         .and_then(|r| r.ok())
         .unwrap_or_default()
         .into_iter()
-        .map(|d| (d.date, d.dirty_stock_trays))
+        .map(|d| (d.date.clone(), d))
         .collect();
-    let save_dirty_stock = Callback::new(move |(date, raw): (String, String)| {
-        if saving_dirty_stock_date().is_some() {
+
+    let open_edit_summary = Callback::new(move |(summary, saved): (DailySummary, Option<DailySummaryTotals>)| {
+        if let Some(totals) = saved {
+            summary_broken_input.set(format_summary_tray_value(totals.total_broken_trays));
+            summary_dirty_reg_input.set(format_summary_tray_value(totals.total_dirty_reg_trays));
+            summary_dirty_large_input.set(format_summary_tray_value(totals.total_dirty_large_trays));
+        } else {
+            summary_broken_input.set(String::new());
+            summary_dirty_reg_input.set(String::new());
+            summary_dirty_large_input.set(String::new());
+        }
+        summary_form_error.set(String::new());
+        editing_summary.set(Some(summary));
+    });
+
+    let save_daily_summary = move |_| {
+        if is_saving_summary() {
             return;
         }
-        let val = match parse_dirty_stock_input(&raw) {
+        let Some(summary) = editing_summary() else {
+            return;
+        };
+        let total_broken_trays = match parse_summary_tray_input(&summary_broken_input(), "Total Broken Tray") {
             Ok(v) => v,
             Err(msg) => {
+                summary_form_error.set(msg.clone());
                 toast_api.error(tr("error"), ToastOptions::new().description(msg));
                 return;
             }
         };
-        saving_dirty_stock_date.set(Some(date.clone()));
-        let payload = UpsertDailyDirtyStock {
-            dirty_stock_trays: val,
+        let total_dirty_reg_trays = match parse_summary_tray_input(&summary_dirty_reg_input(), "Total Dirty Reg Trays") {
+            Ok(v) => v,
+            Err(msg) => {
+                summary_form_error.set(msg.clone());
+                toast_api.error(tr("error"), ToastOptions::new().description(msg));
+                return;
+            }
         };
+        let total_dirty_large_trays = match parse_summary_tray_input(&summary_dirty_large_input(), "Total Dirty Large Trays") {
+            Ok(v) => v,
+            Err(msg) => {
+                summary_form_error.set(msg.clone());
+                toast_api.error(tr("error"), ToastOptions::new().description(msg));
+                return;
+            }
+        };
+
+        let date = summary.date;
+        let payload = UpsertDailySummaryTotals {
+            total_broken_trays,
+            total_dirty_reg_trays,
+            total_dirty_large_trays,
+        };
+        summary_form_error.set(String::new());
+        is_saving_summary.set(true);
+
         spawn(async move {
             let res = api
-                .put(&format!("/api/production/dirty-stock/{}", date), &payload)
+                .put(&format!("/api/production/summary/{}", date), &payload)
                 .await;
-            saving_dirty_stock_date.set(None);
+            is_saving_summary.set(false);
             match res {
                 Ok(_) => {
-                    let mut drafts = dirty_stock_drafts();
-                    drafts.remove(&date);
-                    dirty_stock_drafts.set(drafts);
-                    dirty_stock_res.restart();
+                    editing_summary.set(None);
+                    daily_summary_res.restart();
                     toast_api.success(
                         tr("success"),
-                        ToastOptions::new().description(format!("Dirty stock saved for {}.", date)),
+                        ToastOptions::new().description(format!("Daily summary updated for {}.", date)),
                     );
                 }
                 Err(e) => {
+                    summary_form_error.set(e.clone());
                     toast_api.error(tr("error"), ToastOptions::new().description(e));
                 }
             }
         });
-    });
+    };
     let q = search_query().trim().to_lowercase();
     
     // Dynamically derive complete list of active batches (from custom list + database records)
@@ -882,7 +926,6 @@ pub fn Production() -> Element {
                                                 th { class: "px-4 py-3 text-center", "Dirty (Regular | Large)" }
                                                 th { class: "px-4 py-3 text-right", "Yield %" }
                                                 th { class: "px-4 py-3 text-right", "Stock (Trays)" }
-                                                th { class: "px-4 py-3 text-right", "Dirty Stock (Trays)" }
                                                 th { class: "px-4 py-3 text-right", "Actions" }
                                             }
                                         }
@@ -917,7 +960,6 @@ pub fn Production() -> Element {
                                                                 td { class: "px-4 py-3 text-right font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap",
                                                                     "{item.stock_in_trays:.1}"
                                                                 }
-                                                                td { class: "px-4 py-3 text-right text-stone-400 whitespace-nowrap", "-" }
                                                                 td { class: "px-4 py-3 text-right whitespace-nowrap",
                                                                     div { class: "flex items-center justify-end gap-2",
                                                                         Button {
@@ -941,13 +983,37 @@ pub fn Production() -> Element {
                                                 if group.entries.len() > 1 {
                                                     {
                                                         let summary = &group.summary;
+                                                        let summary_for_edit = summary.clone();
+                                                        let saved_totals = daily_summary_saved.get(&summary.date).cloned();
+                                                        let saved_for_edit = saved_totals.clone();
+                                                        let broken_display = saved_totals
+                                                            .as_ref()
+                                                            .map(|t| format_summary_tray_value(t.total_broken_trays))
+                                                            .unwrap_or_else(|| "-".to_string());
+                                                        let dirty_reg_display = saved_totals
+                                                            .as_ref()
+                                                            .map(|t| format_summary_tray_value(t.total_dirty_reg_trays))
+                                                            .unwrap_or_else(|| "-".to_string());
+                                                        let dirty_large_display = saved_totals
+                                                            .as_ref()
+                                                            .map(|t| format_summary_tray_value(t.total_dirty_large_trays))
+                                                            .unwrap_or_else(|| "-".to_string());
                                                         rsx! {
                                                             tr {
                                                                 key: "summary-{summary.date}",
                                                                 class: "bg-blue-100 dark:bg-blue-950 font-semibold border-t border-b border-blue-200 dark:border-blue-800 text-stone-900 dark:text-stone-100",
                                                                 td { class: "px-4 py-2.5 whitespace-nowrap border-l-4 border-l-blue-500 dark:border-l-blue-400 text-blue-900 dark:text-blue-200", "{summary.date}" }
-                                                                td { class: "px-4 py-2.5 whitespace-nowrap text-blue-900 dark:text-blue-200",
-                                                                    "Daily Summary ({summary.entry_count} entries)"
+                                                                td { class: "px-4 py-2.5 text-blue-900 dark:text-blue-200",
+                                                                    div { class: "flex flex-col gap-1",
+                                                                        span { class: "whitespace-nowrap", "Daily Summary ({summary.entry_count} entries)" }
+                                                                        div { class: "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-blue-800/90 dark:text-blue-200/90",
+                                                                            span { "Total Broken Tray: {broken_display}" }
+                                                                            span { "•" }
+                                                                            span { "Total Dirty Reg Trays: {dirty_reg_display}" }
+                                                                            span { "•" }
+                                                                            span { "Total Dirty Large Trays: {dirty_large_display}" }
+                                                                        }
+                                                                    }
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-amber-800 dark:text-amber-200", "{summary.good_trays:.1}" }
                                                                 td { class: "px-4 py-2.5 text-right text-emerald-800 dark:text-emerald-300 whitespace-nowrap",
@@ -969,59 +1035,15 @@ pub fn Production() -> Element {
                                                                 }
                                                                 td { class: "px-4 py-2.5 text-right text-blue-900 dark:text-blue-200 whitespace-nowrap", "{summary.stock_trays:.1}" }
                                                                 td { class: "px-4 py-2.5 text-right whitespace-nowrap",
-                                                                    {
-                                                                        let date_key = summary.date.clone();
-                                                                        let saved_val = dirty_stock_saved.get(&date_key).copied();
-                                                                        let saved_str = saved_val.map(format_dirty_stock_value).unwrap_or_default();
-                                                                        let draft_opt = dirty_stock_drafts().get(&date_key).cloned();
-                                                                        let is_dirty = draft_opt.as_ref().map_or(false, |d| d != &saved_str);
-                                                                        let display_val = draft_opt.unwrap_or_else(|| saved_str.clone());
-                                                                        let is_saving = saving_dirty_stock_date().as_deref() == Some(date_key.as_str());
-                                                                        let d_input = date_key.clone();
-                                                                        let d_enter = date_key.clone();
-                                                                        let d_save = date_key.clone();
-                                                                        let v_enter = display_val.clone();
-                                                                        let v_save = display_val.clone();
-                                                                        rsx! {
-                                                                            div { class: "inline-flex items-center justify-end gap-1.5",
-                                                                                input {
-                                                                                    r#type: "number",
-                                                                                    step: "0.5",
-                                                                                    min: "0",
-                                                                                    placeholder: "0",
-                                                                                    style: "width: 5.5rem;",
-                                                                                    disabled: is_saving,
-                                                                                    class: "h-8 px-2 text-right text-sm rounded border border-blue-200 dark:border-blue-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50",
-                                                                                    value: "{display_val}",
-                                                                                    oninput: move |e: Event<FormData>| {
-                                                                                        let mut drafts = dirty_stock_drafts();
-                                                                                        drafts.insert(d_input.clone(), e.value());
-                                                                                        dirty_stock_drafts.set(drafts);
-                                                                                    },
-                                                                                    onkeydown: move |e: Event<KeyboardData>| {
-                                                                                        if e.key() == Key::Enter {
-                                                                                            save_dirty_stock.call((d_enter.clone(), v_enter.clone()));
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                                if is_dirty || is_saving {
-                                                                                    button {
-                                                                                        r#type: "button",
-                                                                                        disabled: is_saving,
-                                                                                        class: "h-8 px-2 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50",
-                                                                                        onclick: move |_| {
-                                                                                            save_dirty_stock.call((d_save.clone(), v_save.clone()));
-                                                                                        },
-                                                                                        if is_saving { "..." } else { "Save" }
-                                                                                    }
-                                                                                }
-                                                                            }
+                                                                    div { class: "flex items-center justify-end gap-2",
+                                                                        span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold bg-blue-600 dark:bg-blue-600 text-white shadow-xs",
+                                                                            "Daily Total"
                                                                         }
-                                                                    }
-                                                                }
-                                                                td { class: "px-4 py-2.5 text-right whitespace-nowrap",
-                                                                    span { class: "inline-flex items-center px-2 py-0.5 rounded text-[11px] sm:text-xs font-semibold bg-blue-600 dark:bg-blue-600 text-white shadow-xs",
-                                                                        "Daily Total"
+                                                                        Button {
+                                                                            variant: ButtonVariant::Outline,
+                                                                            onclick: move |_| open_edit_summary.call((summary_for_edit.clone(), saved_for_edit.clone())),
+                                                                            "{edit_str}"
+                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -1127,6 +1149,21 @@ pub fn Production() -> Element {
                                     if group.entries.len() > 1 {
                                         {
                                             let summary = &group.summary;
+                                            let summary_for_edit = summary.clone();
+                                            let saved_totals = daily_summary_saved.get(&summary.date).cloned();
+                                            let saved_for_edit = saved_totals.clone();
+                                            let broken_display = saved_totals
+                                                .as_ref()
+                                                .map(|t| format_summary_tray_value(t.total_broken_trays))
+                                                .unwrap_or_else(|| "-".to_string());
+                                            let dirty_reg_display = saved_totals
+                                                .as_ref()
+                                                .map(|t| format_summary_tray_value(t.total_dirty_reg_trays))
+                                                .unwrap_or_else(|| "-".to_string());
+                                            let dirty_large_display = saved_totals
+                                                .as_ref()
+                                                .map(|t| format_summary_tray_value(t.total_dirty_large_trays))
+                                                .unwrap_or_else(|| "-".to_string());
                                             rsx! {
                                                 Card { key: "summary-{summary.date}", class: "border-l-4 border-l-blue-500 dark:border-l-blue-400 border-blue-200 dark:border-blue-800",
                                                     div { class: "p-4 sm:p-5 flex flex-col gap-3 bg-blue-100 dark:bg-blue-950",
@@ -1178,60 +1215,29 @@ pub fn Production() -> Element {
                                                                 p { class: "text-sm font-semibold text-stone-700 dark:text-stone-300 mt-0.5", "{summary.mortality}" }
                                                             }
                                                             div {
-                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Dirty Stock (Trays)" }
-                                                                {
-                                                                    let date_key = summary.date.clone();
-                                                                    let saved_val = dirty_stock_saved.get(&date_key).copied();
-                                                                    let saved_str = saved_val.map(format_dirty_stock_value).unwrap_or_default();
-                                                                    let draft_opt = dirty_stock_drafts().get(&date_key).cloned();
-                                                                    let is_dirty = draft_opt.as_ref().map_or(false, |d| d != &saved_str);
-                                                                    let display_val = draft_opt.unwrap_or_else(|| saved_str.clone());
-                                                                    let is_saving = saving_dirty_stock_date().as_deref() == Some(date_key.as_str());
-                                                                    let d_input = date_key.clone();
-                                                                    let d_enter = date_key.clone();
-                                                                    let d_save = date_key.clone();
-                                                                    let v_enter = display_val.clone();
-                                                                    let v_save = display_val.clone();
-                                                                    rsx! {
-                                                                        div { class: "flex items-center gap-1.5 mt-1",
-                                                                            input {
-                                                                                r#type: "number",
-                                                                                step: "0.5",
-                                                                                min: "0",
-                                                                                placeholder: "0",
-                                                                                style: "width: 5.5rem;",
-                                                                                disabled: is_saving,
-                                                                                class: "h-8 px-2 text-right text-sm rounded border border-blue-200 dark:border-blue-800 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50",
-                                                                                value: "{display_val}",
-                                                                                oninput: move |e: Event<FormData>| {
-                                                                                    let mut drafts = dirty_stock_drafts();
-                                                                                    drafts.insert(d_input.clone(), e.value());
-                                                                                    dirty_stock_drafts.set(drafts);
-                                                                                },
-                                                                                onkeydown: move |e: Event<KeyboardData>| {
-                                                                                    if e.key() == Key::Enter {
-                                                                                        save_dirty_stock.call((d_enter.clone(), v_enter.clone()));
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            if is_dirty || is_saving {
-                                                                                button {
-                                                                                    r#type: "button",
-                                                                                    disabled: is_saving,
-                                                                                    class: "h-8 px-2 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50",
-                                                                                    onclick: move |_| {
-                                                                                        save_dirty_stock.call((d_save.clone(), v_save.clone()));
-                                                                                    },
-                                                                                    if is_saving { "..." } else { "Save" }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                            div {
                                                                 p { class: "text-stone-500 dark:text-stone-400 font-medium", "Type" }
                                                                 p { class: "text-sm font-bold text-blue-600 dark:text-blue-400 mt-0.5", "Daily Total" }
+                                                            }
+                                                        }
+                                                        div { class: "grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-white dark:bg-stone-900 rounded-lg p-3 border border-blue-200 dark:border-blue-800 text-xs",
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Broken Tray" }
+                                                                p { class: "text-sm font-bold text-rose-600 dark:text-rose-400 mt-0.5", "{broken_display}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Dirty Reg Trays" }
+                                                                p { class: "text-sm font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{dirty_reg_display}" }
+                                                            }
+                                                            div {
+                                                                p { class: "text-stone-500 dark:text-stone-400 font-medium", "Total Dirty Large Trays" }
+                                                                p { class: "text-sm font-bold text-amber-600 dark:text-amber-400 mt-0.5", "{dirty_large_display}" }
+                                                            }
+                                                        }
+                                                        div { class: "flex justify-end pt-1 border-t border-blue-200/80 dark:border-blue-800/80",
+                                                            Button {
+                                                                variant: ButtonVariant::Outline,
+                                                                onclick: move |_| open_edit_summary.call((summary_for_edit.clone(), saved_for_edit.clone())),
+                                                                "{edit_str}"
                                                             }
                                                         }
                                                     }
@@ -1590,6 +1596,143 @@ pub fn Production() -> Element {
                     }
                 }
             }
+
+            // SECTION 5: EDIT DAILY SUMMARY DIALOG
+            if let Some(summary) = editing_summary() {
+                div {
+                    role: "dialog",
+                    "aria-modal": "true",
+                    class: "fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4",
+                    div { class: "bg-white dark:bg-stone-900 rounded-xl shadow-xl border border-stone-200 dark:border-stone-800 w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-4",
+                        div { class: "flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-3",
+                            div {
+                                h3 { class: "text-lg font-bold text-stone-900 dark:text-stone-100", "Edit Daily Summary" }
+                                p { class: "text-xs text-stone-500 dark:text-stone-400 mt-0.5", "{summary.date} · {summary.entry_count} entries" }
+                            }
+                            button {
+                                r#type: "button",
+                                disabled: is_saving_summary(),
+                                class: "text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 text-lg font-bold disabled:opacity-50",
+                                onclick: move |_| {
+                                    if !is_saving_summary() {
+                                        editing_summary.set(None);
+                                    }
+                                },
+                                "✕"
+                            }
+                        }
+
+                        if !summary_form_error().is_empty() {
+                            div { class: "p-3 rounded bg-red-50 text-red-600 text-sm border border-red-200", "{summary_form_error}" }
+                        }
+
+                        // Existing summary fields (read-only)
+                        div { class: "p-3 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50 flex flex-col gap-2.5",
+                            span { class: "text-xs font-semibold uppercase text-stone-500 dark:text-stone-400 tracking-wider", "Existing Summary (Read-only)" }
+                            div { class: "grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs",
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Date" }
+                                    p { class: "font-semibold text-stone-900 dark:text-stone-100 mt-0.5", "{summary.date}" }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Good Trays" }
+                                    p { class: "font-semibold text-amber-700 dark:text-amber-300 mt-0.5", "{summary.good_trays:.1}" }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Total Eggs" }
+                                    p { class: "font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5", "{summary.total_eggs}" }
+                                    if summary.bad_eggs > 0 {
+                                        p { class: "text-[10px] text-stone-500 dark:text-stone-400", "Good: {summary.good_eggs} + Bad: {summary.bad_eggs}" }
+                                    }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Broken Egg Trays" }
+                                    p { class: "font-semibold text-red-700 dark:text-red-300 mt-0.5", "{summary.damaged_trays:.1}" }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Dirty (Regular | Large)" }
+                                    p { class: "font-semibold text-amber-700 dark:text-amber-300 mt-0.5", "{summary.dirty_cat1:.1} | {summary.dirty_cat2:.1}" }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Avg Yield %" }
+                                    p { class: "font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5",
+                                        if summary.avg_yield > 0.0 { "{summary.avg_yield:.1}%" } else { "-" }
+                                    }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Stock (Trays)" }
+                                    p { class: "font-semibold text-blue-700 dark:text-blue-300 mt-0.5", "{summary.stock_trays:.1}" }
+                                }
+                                div {
+                                    p { class: "text-stone-500 dark:text-stone-400", "Total Mortality" }
+                                    p { class: "font-semibold text-stone-900 dark:text-stone-100 mt-0.5", "{summary.mortality}" }
+                                }
+                            }
+                        }
+
+                        // New editable daily summary fields
+                        div { class: "p-3 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 flex flex-col gap-3",
+                            span { class: "text-xs font-semibold uppercase text-blue-800 dark:text-blue-300 tracking-wider", "Daily Summary Totals" }
+                            div { class: "grid grid-cols-1 sm:grid-cols-3 gap-3",
+                                div { class: "flex flex-col gap-1.5",
+                                    Label { html_for: "summary-broken-trays", "Total Broken Tray" }
+                                    Input {
+                                        id: "summary-broken-trays",
+                                        r#type: "number",
+                                        step: "0.5",
+                                        min: "0",
+                                        placeholder: "0",
+                                        disabled: is_saving_summary(),
+                                        value: "{summary_broken_input}",
+                                        oninput: move |e: Event<FormData>| summary_broken_input.set(sanitize_numeric(&e.value()))
+                                    }
+                                }
+                                div { class: "flex flex-col gap-1.5",
+                                    Label { html_for: "summary-dirty-reg-trays", "Total Dirty Reg Trays" }
+                                    Input {
+                                        id: "summary-dirty-reg-trays",
+                                        r#type: "number",
+                                        step: "0.5",
+                                        min: "0",
+                                        placeholder: "0",
+                                        disabled: is_saving_summary(),
+                                        value: "{summary_dirty_reg_input}",
+                                        oninput: move |e: Event<FormData>| summary_dirty_reg_input.set(sanitize_numeric(&e.value()))
+                                    }
+                                }
+                                div { class: "flex flex-col gap-1.5",
+                                    Label { html_for: "summary-dirty-large-trays", "Total Dirty Large Trays" }
+                                    Input {
+                                        id: "summary-dirty-large-trays",
+                                        r#type: "number",
+                                        step: "0.5",
+                                        min: "0",
+                                        placeholder: "0",
+                                        disabled: is_saving_summary(),
+                                        value: "{summary_dirty_large_input}",
+                                        oninput: move |e: Event<FormData>| summary_dirty_large_input.set(sanitize_numeric(&e.value()))
+                                    }
+                                }
+                            }
+                        }
+
+                        div { class: "flex items-center justify-end gap-3 pt-2 border-t border-stone-200 dark:border-stone-800",
+                            Button {
+                                variant: ButtonVariant::Outline,
+                                disabled: is_saving_summary(),
+                                onclick: move |_| editing_summary.set(None),
+                                "Cancel"
+                            }
+                            Button {
+                                disabled: is_saving_summary(),
+                                loading: is_saving_summary(),
+                                onclick: save_daily_summary,
+                                "Save"
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1786,15 +1929,15 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_and_format_dirty_stock_input() {
-        assert_eq!(parse_dirty_stock_input(""), Ok(0.0));
-        assert_eq!(parse_dirty_stock_input("   "), Ok(0.0));
-        assert_eq!(parse_dirty_stock_input("12.5"), Ok(12.5));
-        assert_eq!(parse_dirty_stock_input("0"), Ok(0.0));
-        assert!(parse_dirty_stock_input("-1").is_err());
-        assert!(parse_dirty_stock_input("abc").is_err());
-        assert!(parse_dirty_stock_input("NaN").is_err());
-        assert_eq!(format_dirty_stock_value(12.0), "12");
-        assert_eq!(format_dirty_stock_value(12.5), "12.5");
+    fn test_parse_and_format_summary_tray_input() {
+        assert_eq!(parse_summary_tray_input("", "Total Broken Tray"), Ok(0.0));
+        assert_eq!(parse_summary_tray_input("   ", "Total Broken Tray"), Ok(0.0));
+        assert_eq!(parse_summary_tray_input("12.5", "Total Dirty Reg Trays"), Ok(12.5));
+        assert_eq!(parse_summary_tray_input("0", "Total Dirty Large Trays"), Ok(0.0));
+        assert!(parse_summary_tray_input("-1", "Total Broken Tray").is_err());
+        assert!(parse_summary_tray_input("abc", "Total Dirty Reg Trays").is_err());
+        assert!(parse_summary_tray_input("NaN", "Total Dirty Large Trays").is_err());
+        assert_eq!(format_summary_tray_value(12.0), "12");
+        assert_eq!(format_summary_tray_value(12.5), "12.5");
     }
 }

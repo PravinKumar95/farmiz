@@ -138,15 +138,19 @@ pub struct DailyProduction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct DailyDirtyStock {
+pub struct DailySummaryTotals {
     pub date: String,
-    pub dirty_stock_trays: f64,
+    pub total_broken_trays: f64,
+    pub total_dirty_reg_trays: f64,
+    pub total_dirty_large_trays: f64,
     pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct UpsertDailyDirtyStock {
-    pub dirty_stock_trays: f64,
+pub struct UpsertDailySummaryTotals {
+    pub total_broken_trays: f64,
+    pub total_dirty_reg_trays: f64,
+    pub total_dirty_large_trays: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

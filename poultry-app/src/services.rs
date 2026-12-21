@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_sdk::storage::{use_storage, LocalStorage};
 use crate::models::{
-    BrokenEggSale, DailyDirtyStock, DailyProduction, EggSale, Employee, FeedBatch, LaborRecord,
+    BrokenEggSale, DailyProduction, DailySummaryTotals, EggSale, Employee, FeedBatch, LaborRecord,
     MaterialPurchase, Party,
 };
 
@@ -428,12 +428,12 @@ pub fn use_daily_production() -> Resource<Result<Vec<DailyProduction>, String>> 
     })
 }
 
-pub fn use_daily_dirty_stock() -> Resource<Result<Vec<DailyDirtyStock>, String>> {
+pub fn use_daily_summary_totals() -> Resource<Result<Vec<DailySummaryTotals>, String>> {
     let auth = use_auth();
     use_resource(move || {
         let auth = auth;
         async move {
-            auth.get::<Vec<DailyDirtyStock>>("/api/production/dirty-stock").await
+            auth.get::<Vec<DailySummaryTotals>>("/api/production/summary").await
         }
     })
 }
