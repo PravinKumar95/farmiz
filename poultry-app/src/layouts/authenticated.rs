@@ -14,6 +14,7 @@ use crate::components::theme_toggle::ThemeToggle;
 #[component]
 pub fn AuthenticatedLayout() -> Element {
     let title = tr("app-title");
+    let dashboard_lbl = tr("dashboard");
     let production_lbl = tr("production");
     let sales_lbl = tr("sales");
     let purchases_lbl = tr("purchases");
@@ -27,7 +28,7 @@ pub fn AuthenticatedLayout() -> Element {
     let nav = dioxus_router::hooks::use_navigator();
     let current_route = dioxus_router::hooks::use_route::<AuthenticatedRoute>();
     let on_signout = move |_| {
-        nav.replace(AuthenticatedRoute::Purchases {});
+        nav.replace(AuthenticatedRoute::Dashboard {});
         logout_action.0.call(());
     };
 
@@ -45,6 +46,15 @@ pub fn AuthenticatedLayout() -> Element {
                         SidebarGroupLabel { "Navigation" }
                         SidebarGroupContent {
                             SidebarMenu {
+                                SidebarMenuItem {
+                                    SidebarMenuButton {
+                                        is_active: current_route == AuthenticatedRoute::Dashboard {},
+                                        onclick: move |_| {
+                                            nav.push(AuthenticatedRoute::Dashboard {});
+                                        },
+                                        span { "📊 {dashboard_lbl}" }
+                                    }
+                                }
                                 SidebarMenuItem {
                                     SidebarMenuButton {
                                         is_active: current_route == AuthenticatedRoute::Purchases {},

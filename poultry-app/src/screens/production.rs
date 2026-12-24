@@ -16,17 +16,17 @@ use crate::models::{DailyProduction, DailySummaryTotals, UpsertDailySummaryTotal
 use crate::services::*;
 
 /// Returns bad (broken + dirty) trays for a saved record.
-fn record_bad_trays(r: &DailyProduction) -> f64 {
+pub fn record_bad_trays(r: &DailyProduction) -> f64 {
     r.egg_count_damaged + r.dirty_cat1 + r.dirty_cat2
 }
 
 /// Returns bad (broken + dirty) eggs for a saved record.
-fn record_bad_eggs(r: &DailyProduction) -> i32 {
+pub fn record_bad_eggs(r: &DailyProduction) -> i32 {
     (record_bad_trays(r) * 30.0).round() as i32
 }
 
 /// Returns good egg trays for a saved record.
-fn record_good_trays(r: &DailyProduction) -> f64 {
+pub fn record_good_trays(r: &DailyProduction) -> f64 {
     if r.egg_count_good > 0 {
         (r.egg_count_good as f64) / 30.0
     } else if r.total_trays > 0.0 {
@@ -37,7 +37,7 @@ fn record_good_trays(r: &DailyProduction) -> f64 {
 }
 
 /// Returns good eggs for a saved record.
-fn record_good_eggs(r: &DailyProduction) -> i32 {
+pub fn record_good_eggs(r: &DailyProduction) -> i32 {
     if r.egg_count_good > 0 {
         r.egg_count_good
     } else {
@@ -46,7 +46,7 @@ fn record_good_eggs(r: &DailyProduction) -> i32 {
 }
 
 /// Returns total eggs (good + bad) for a saved record.
-fn record_total_eggs(r: &DailyProduction) -> i32 {
+pub fn record_total_eggs(r: &DailyProduction) -> i32 {
     record_good_eggs(r) + record_bad_eggs(r)
 }
 
@@ -269,7 +269,7 @@ fn parse_summary_tray_input(raw: &str, field_label: &str) -> Result<f64, String>
 }
 
 /// Formats a saved daily summary tray value cleanly without trailing float noise.
-fn format_summary_tray_value(val: f64) -> String {
+pub fn format_summary_tray_value(val: f64) -> String {
     if (val.fract()).abs() < 0.001 {
         format!("{:.0}", val)
     } else {
