@@ -206,7 +206,9 @@ async function signInAndNavigateToProduction(page: Page) {
   await expect(page.getByText('Navigation', { exact: true })).toBeVisible({ timeout: 15000 });
 
   // Navigate to Production Log screen via sidebar menu button
-  const productionNavBtn = page.getByRole('button', { name: /Production Log/i });
+  const productionNavBtn = page
+    .locator('[data-sidebar="menu-button"]')
+    .filter({ hasText: /Production Log/i });
   await expect(productionNavBtn).toBeVisible({ timeout: 10000 });
   await productionNavBtn.click();
 
@@ -275,7 +277,7 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(table.getByRole('cell', { name: '2026-10-21' })).toBeVisible();
     await expect(table.getByRole('cell', { name: 'Batch B' })).toBeVisible();
     await expect(table.getByRole('cell', { name: '1245' })).toBeVisible();
-    await expect(table.getByRole('cell', { name: '80.0' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: '80.0', exact: true })).toBeVisible();
 
     // Verify Summary Footer (tfoot) is removed
     await expect(table.locator('tfoot')).toHaveCount(0);
@@ -594,8 +596,8 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(page.getByText('Total Broken Tray')).toBeVisible();
     await expect(page.getByText('Total Dirty Reg Trays')).toBeVisible();
     await expect(page.getByText('Total Dirty Large Trays')).toBeVisible();
-    await expect(page.getByText('12.5')).toBeVisible();
-    await expect(page.getByText('2.5')).toBeVisible();
+    await expect(page.getByText('12.5', { exact: true })).toBeVisible();
+    await expect(page.getByText('2.5', { exact: true })).toBeVisible();
   });
 
   /**
@@ -621,7 +623,9 @@ test.describe('Production Log Screen E2E Tests', () => {
     await expect(page.getByText('Navigation', { exact: true })).toBeVisible({ timeout: 15000 });
 
     // Navigate to Production Log screen
-    const productionNavBtn = page.getByRole('button', { name: /Production Log/i });
+    const productionNavBtn = page
+      .locator('[data-sidebar="menu-button"]')
+      .filter({ hasText: /Production Log/i });
     await expect(productionNavBtn).toBeVisible({ timeout: 10000 });
     await productionNavBtn.click();
 
