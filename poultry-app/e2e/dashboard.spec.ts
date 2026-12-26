@@ -71,10 +71,10 @@ test.describe('Dashboard Analytics Screen E2E Tests', () => {
     await signInToDashboard(page);
 
     // Core KPI cards rendered
-    await expect(page.getByText('Total Eggs Produced')).toBeVisible();
-    await expect(page.getByText('Per Day Production')).toBeVisible();
-    await expect(page.getByText('Good Egg Rate')).toBeVisible();
-    await expect(page.getByText('Avg Laying Yield')).toBeVisible();
+    await expect(page.getByText('Total Eggs Produced', { exact: true })).toBeVisible();
+    await expect(page.getByText('Per Day Production', { exact: true })).toBeVisible();
+    await expect(page.getByText('Good Egg Rate', { exact: true })).toBeVisible();
+    await expect(page.getByText('Avg Laying Yield', { exact: true })).toBeVisible();
 
     // Auto-anchored to latest logged week containing 2026-12-20: 1590 + 1230 = 2,820 eggs
     await expect(page.getByText('2,820', { exact: true }).first()).toBeVisible();
@@ -89,6 +89,9 @@ test.describe('Dashboard Analytics Screen E2E Tests', () => {
   test('should switch timeframes and support Day/Week/Month granularity in All Time mode', async ({ page }) => {
     await setupAppMocks(page, { production: sampleProduction });
     await signInToDashboard(page);
+
+    // Wait for initial data load & auto-anchor to 2026-12-20 before switching timeframes
+    await expect(page.getByText('2,820', { exact: true }).first()).toBeVisible();
 
     const timeframeTabs = page.getByRole('tablist', { name: 'Timeframe filter' });
 

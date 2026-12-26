@@ -110,7 +110,7 @@ test.describe('Sales Screen E2E Tests', () => {
     await dialog.locator('#gross-rate').fill('5.50');
     await dialog.locator('#less-discount').fill('0.25');
     await expect(dialog.getByText('₹5.25 / egg')).toBeVisible();
-    await expect(dialog.getByText('₹ 2205.00')).toBeVisible();
+    await expect(dialog.getByText('₹ 2205.00').first()).toBeVisible();
 
     // Fill full payment via shortcut button
     await dialog.getByRole('button', { name: 'Fill Full ₹2205.00' }).click();
@@ -176,7 +176,7 @@ test.describe('Sales Screen E2E Tests', () => {
     await dialog.locator('#broken-rate').fill('120');
     await dialog.locator('#return-trays').fill('1');
     await expect(dialog.getByText('3 Trays Owed')).toBeVisible();
-    await expect(dialog.getByText('₹ 480.00')).toBeVisible();
+    await expect(dialog.getByText('₹ 480.00').first()).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Save Sale' }).click();
     await expect(dialog).not.toBeVisible({ timeout: 10000 });
