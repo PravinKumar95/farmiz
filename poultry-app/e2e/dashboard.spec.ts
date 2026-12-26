@@ -95,9 +95,18 @@ test.describe('Dashboard Analytics Screen E2E Tests', () => {
 
     const timeframeTabs = page.getByRole('tablist', { name: 'Timeframe filter' });
 
-    // Daily view shows 14-day context
+    // Daily view shows 14-day context (if today has no records yet, click Jump to Latest)
     await timeframeTabs.getByRole('tab', { name: 'Daily' }).click();
-    await expect(page.getByRole('heading', { name: '14-Day Production Context' })).toBeVisible();
+    const jumpLatestBtn = page.getByRole('button', { name: /Jump to Latest/i });
+    const dailyHeading = page.getByRole('heading', { name: '14-Day Production Context' });
+    const needsJump = await Promise.race([
+      jumpLatestBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false),
+      dailyHeading.waitFor({ state: 'visible', timeout: 5000 }).then(() => false).catch(() => false),
+    ]);
+    if (needsJump) {
+      await jumpLatestBtn.click();
+    }
+    await expect(dailyHeading).toBeVisible();
 
     // Monthly view
     await timeframeTabs.getByRole('tab', { name: 'Monthly' }).click();
